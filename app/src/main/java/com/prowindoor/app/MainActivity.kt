@@ -12,6 +12,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -20,7 +21,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
@@ -71,17 +75,61 @@ enum class SistemTuru(val baslik: String, val aciklama: String) {
     SURME("Sürme Sistem", "Teras / Balkon Sürme & Hebeschiebe Seri")
 }
 
+enum class ProfilRengi(
+    val ad: String,
+    val anaRenk: Color,
+    val acikRenk: Color,
+    val koyuRenk: Color,
+    val cizgiRengi: Color
+) {
+    BEYAZ(
+        ad = "Beyaz",
+        anaRenk = Color(0xFFF8FAFC),
+        acikRenk = Color(0xFFFFFFFF),
+        koyuRenk = Color(0xFFCBD5E1),
+        cizgiRengi = Color(0xFF334155)
+    ),
+    ANTRASIT(
+        ad = "Antrasit",
+        anaRenk = Color(0xFF374151),
+        acikRenk = Color(0xFF4B5563),
+        koyuRenk = Color(0xFF1F2937),
+        cizgiRengi = Color(0xFF111827)
+    ),
+    ALTIN_MESE(
+        ad = "Altın Meşe",
+        anaRenk = Color(0xFFC68B3E),
+        acikRenk = Color(0xFFD9A35A),
+        koyuRenk = Color(0xFF966424),
+        cizgiRengi = Color(0xFF452B0A)
+    ),
+    KOYU_CEVIZ(
+        ad = "Koyu Ceviz",
+        anaRenk = Color(0xFF5C3A21),
+        acikRenk = Color(0xFF784E30),
+        koyuRenk = Color(0xFF3D2514),
+        cizgiRengi = Color(0xFF241409)
+    ),
+    KREM(
+        ad = "Krem",
+        anaRenk = Color(0xFFF3EAD8),
+        acikRenk = Color(0xFFFAF5EA),
+        koyuRenk = Color(0xFFD8CCB4),
+        cizgiRengi = Color(0xFF4A4235)
+    )
+}
+
 enum class AracTuru(val ad: String, val kisa: String) {
-    DIKEY_KAYIT("Dikey Kayıt", "| Kayıt"),
-    YATAY_KAYIT("Yatay Kayıt", "— Kayıt"),
-    SOL_KANAT("Sol Kanat", "◁ Sol"),
-    SAG_KANAT("Sağ Kanat", "▷ Sağ"),
-    CIFT_ACILIM("Çift Açılım", "◁△ Çift"),
+    DIKEY_KAYIT("Dikey Kayıt", "| Dikey Kayıt"),
+    YATAY_KAYIT("Yatay Kayıt", "— Yatay Kayıt"),
+    SOL_KANAT("Sol Kanat", "◁ Sol Kanat"),
+    SAG_KANAT("Sağ Kanat", "▷ Sağ Kanat"),
+    CIFT_ACILIM("Çift Açılım", "◁△ Çift Açılım"),
     VASISTAS("Vasistas", "△ Vasistas"),
     SURME_KANAT("Sürme Kanat", "⇄ Sürme"),
-    SABIT_CAM("Sabit Cam", "□ Cam"),
+    SABIT_CAM("Sabit Cam", "□ Sabit Cam"),
     LAMBRI("Lambri Panel", "▤ Lambri"),
-    TEMIZLE("Gözü Sıfırla", "✕ Sil")
+    TEMIZLE("Cam Yap", "↺ Cam Yap")
 }
 
 enum class DolguTuru {
@@ -101,6 +149,13 @@ data class DogramaHucre(
     val dolgu: DolguTuru = DolguTuru.SABIT_CAM
 )
 
+private data class CizimDurumu(
+    val sutunGenislikleri: List<Int>,
+    val satirYukseklikleri: List<Int>,
+    val hucreler: List<DogramaHucre>,
+    val profilRengi: ProfilRengi
+)
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -108,7 +163,7 @@ class MainActivity : ComponentActivity() {
             MaterialTheme {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
-                    color = Color(0xFFF3F5F8)
+                    color = Color(0xFFE9EEF5)
                 ) {
                     ProWindoorApp()
                 }
@@ -250,7 +305,7 @@ fun SistemSecimEkrani(
         )
         Spacer(modifier = Modifier.height(20.dp))
 
-        SistemTuru.values().forEach { sistem ->
+        SistemTuru.entries.forEach { sistem ->
             val secili = sistem == secilenSistem
             Card(
                 modifier = Modifier
@@ -393,6 +448,7 @@ fun DogramaCizimEkrani(
 ) {
     var sutunGenislikleri by remember { mutableStateOf(listOf(baslangicGenislik)) }
     var satirYukseklikleri by remember { mutableStateOf(listOf(baslangicYukseklik)) }
+    var profilRengi by remember { mutableStateOf(ProfilRengi.BEYAZ) }
 
     var hucreler by remember {
         mutableStateOf(
@@ -407,6 +463,10 @@ fun DogramaCizimEkrani(
         )
     }
 
+    // Geri Al / İleri Al yığınları
+    var geriYigini by remember { mutableStateOf<List<CizimDurumu>>(emptyList()) }
+    var ileriYigini by remember { mutableStateOf<List<CizimDurumu>>(emptyList()) }
+
     var suruklenenArac by remember { mutableStateOf<AracTuru?>(null) }
     var suruklemeKonumu by remember { mutableStateOf(Offset.Zero) }
     var canvasBounds by remember { mutableStateOf(Rect.Zero) }
@@ -417,6 +477,38 @@ fun DogramaCizimEkrani(
 
     val toplamGen = sutunGenislikleri.sum()
     val toplamYuk = satirYukseklikleri.sum()
+
+    fun mevcutDurum(): CizimDurumu = CizimDurumu(
+        sutunGenislikleri = sutunGenislikleri.toList(),
+        satirYukseklikleri = satirYukseklikleri.toList(),
+        hucreler = hucreler.toList(),
+        profilRengi = profilRengi
+    )
+
+    fun gecmisKaydet() {
+        geriYigini = geriYigini + mevcutDurum()
+        ileriYigini = emptyList()
+    }
+
+    fun geriAl() {
+        val onceki = geriYigini.lastOrNull() ?: return
+        ileriYigini = ileriYigini + mevcutDurum()
+        geriYigini = geriYigini.dropLast(1)
+        sutunGenislikleri = onceki.sutunGenislikleri
+        satirYukseklikleri = onceki.satirYukseklikleri
+        hucreler = onceki.hucreler
+        profilRengi = onceki.profilRengi
+    }
+
+    fun ileriAl() {
+        val sonraki = ileriYigini.lastOrNull() ?: return
+        geriYigini = geriYigini + mevcutDurum()
+        ileriYigini = ileriYigini.dropLast(1)
+        sutunGenislikleri = sonraki.sutunGenislikleri
+        satirYukseklikleri = sonraki.satirYukseklikleri
+        hucreler = sonraki.hucreler
+        profilRengi = sonraki.profilRengi
+    }
 
     fun hucreleriYenidenOlustur(yeniSutunlar: List<Int>, yeniSatirlar: List<Int>) {
         val eskiMap = hucreler.associateBy { "${it.satir}_${it.sutun}" }
@@ -449,8 +541,8 @@ fun DogramaCizimEkrani(
         val oranX = if (canvasBounds.width > 0f) icX / canvasBounds.width else 0.5f
         val oranY = if (canvasBounds.height > 0f) icY / canvasBounds.height else 0.5f
 
-        val hedefXmm = oranX * toplamGen
-        val hedefYmm = oranY * toplamYuk
+        val hedefXmm = oranX * toplamGen.coerceAtLeast(1)
+        val hedefYmm = oranY * toplamYuk.coerceAtLeast(1)
 
         var birikimliX = 0f
         var hedefSutun = 0
@@ -476,6 +568,7 @@ fun DogramaCizimEkrani(
             AracTuru.DIKEY_KAYIT -> {
                 val mevcut = sutunGenislikleri[hedefSutun]
                 if (mevcut >= 300) {
+                    gecmisKaydet()
                     val yari1 = mevcut / 2
                     val yari2 = mevcut - yari1
                     val yeniList = sutunGenislikleri.toMutableList().apply {
@@ -490,6 +583,7 @@ fun DogramaCizimEkrani(
             AracTuru.YATAY_KAYIT -> {
                 val mevcut = satirYukseklikleri[hedefSatir]
                 if (mevcut >= 300) {
+                    gecmisKaydet()
                     val yari1 = mevcut / 2
                     val yari2 = mevcut - yari1
                     val yeniList = satirYukseklikleri.toMutableList().apply {
@@ -502,6 +596,7 @@ fun DogramaCizimEkrani(
             }
 
             else -> {
+                gecmisKaydet()
                 val yeniDolgu = when (arac) {
                     AracTuru.SOL_KANAT -> DolguTuru.SOL_KANAT
                     AracTuru.SAG_KANAT -> DolguTuru.SAG_KANAT
@@ -550,47 +645,118 @@ fun DogramaCizimEkrani(
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
+            // Üst Başlık + Geri/İleri + Yeni Proje
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(Color(0xFF1A365D))
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = musteriAdi,
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp
+                        fontSize = 14.sp
                     )
                     Text(
-                        text = "${sistem.baslik} • ${toplamGen}x${toplamYuk} mm",
+                        text = "${sistem.baslik} • ${profilRengi.ad} • ${toplamGen}x${toplamYuk} mm",
                         color = Color(0xFFBEE3F8),
-                        fontSize = 12.sp
+                        fontSize = 11.sp
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = {
-                        hucreleriYenidenOlustur(listOf(toplamGen), listOf(toplamYuk))
-                    }) {
-                        Text(
-                            text = "Kayıtları Sıfırla",
-                            color = Color(0xFFFBD38D),
-                            fontSize = 12.sp
-                        )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedButton(
+                        onClick = { geriAl() },
+                        enabled = geriYigini.isNotEmpty(),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier.height(32.dp)
+                    ) {
+                        Text("↩ Geri", fontSize = 11.sp, color = if (geriYigini.isNotEmpty()) Color.White else Color.Gray)
                     }
-                    TextButton(onClick = onYeniProje) {
-                        Text(
-                            text = "Yeni",
-                            color = Color.White,
-                            fontSize = 12.sp
-                        )
+                    OutlinedButton(
+                        onClick = { ileriAl() },
+                        enabled = ileriYigini.isNotEmpty(),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier.height(32.dp)
+                    ) {
+                        Text("↪ İleri", fontSize = 11.sp, color = if (ileriYigini.isNotEmpty()) Color.White else Color.Gray)
+                    }
+                    TextButton(
+                        onClick = onYeniProje,
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                        modifier = Modifier.height(32.dp)
+                    ) {
+                        Text("Yeni", color = Color(0xFFFBD38D), fontSize = 11.sp)
                     }
                 }
             }
 
+            // Profil Renk Seçici Şeridi
+            Surface(
+                color = Color(0xFFF8FAFC),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Renk:",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF334155)
+                    )
+                    ProfilRengi.entries.forEach { renk ->
+                        val secili = renk == profilRengi
+                        Row(
+                            modifier = Modifier
+                                .clickable {
+                                    if (renk != profilRengi) {
+                                        gecmisKaydet()
+                                        profilRengi = renk
+                                    }
+                                }
+                                .background(
+                                    color = if (secili) Color(0xFFDBEAFE) else Color.White,
+                                    shape = RoundedCornerShape(16.dp)
+                                )
+                                .border(
+                                    width = if (secili) 1.5.dp else 1.dp,
+                                    color = if (secili) Color(0xFF2563EB) else Color(0xFFCBD5E1),
+                                    shape = RoundedCornerShape(16.dp)
+                                )
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(14.dp)
+                                    .background(renk.anaRenk, CircleShape)
+                                    .border(1.dp, Color(0xFF64748B), CircleShape)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = renk.ad,
+                                fontSize = 11.sp,
+                                fontWeight = if (secili) FontWeight.Bold else FontWeight.Normal,
+                                color = Color(0xFF0F172A)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Üst Sürükle-Bırak Kayıt & Kanat Menüsü (Tam Görünür Yatay Şerit)
             Surface(
                 shadowElevation = 4.dp,
                 color = Color.White,
@@ -598,16 +764,16 @@ fun DogramaCizimEkrani(
             ) {
                 Column(modifier = Modifier.padding(vertical = 8.dp)) {
                     Text(
-                        text = "Kayıt veya kanat türlerini basılı tutup doğramaya sürükleyin:",
+                        text = "Kayıt / Kanat / Cam / Lambri sürükleyip doğramaya bırakın:",
                         fontSize = 11.sp,
-                        color = Color.Gray,
+                        color = Color(0xFF475569),
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
                     )
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 10.dp),
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         aracListesi.forEach { arac ->
@@ -646,24 +812,21 @@ fun DogramaCizimEkrani(
                                     }
                                     .background(
                                         color = if (arac == AracTuru.TEMIZLE) {
-                                            Color(0xFFFED7D7)
+                                            Color(0xFFFEF3C7)
                                         } else {
-                                            Color(0xFFEDF2F7)
+                                            Color(0xFFF1F5F9)
                                         },
                                         shape = RoundedCornerShape(8.dp)
                                     )
-                                    .border(1.dp, Color(0xFFCBD5E0), RoundedCornerShape(8.dp))
-                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                                    .border(1.dp, Color(0xFF94A3B8), RoundedCornerShape(8.dp))
+                                    .padding(horizontal = 12.dp, vertical = 9.dp)
                             ) {
                                 Text(
                                     text = arac.kisa,
                                     fontWeight = FontWeight.SemiBold,
-                                    fontSize = 13.sp,
-                                    color = if (arac == AracTuru.TEMIZLE) {
-                                        Color(0xFF9B2C2C)
-                                    } else {
-                                        Color(0xFF1A202C)
-                                    }
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    color = Color(0xFF0F172A)
                                 )
                             }
                         }
@@ -671,11 +834,12 @@ fun DogramaCizimEkrani(
                 }
             }
 
+            // Çizim ve Ölçülendirme Alanı
             Column(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(12.dp),
+                    .padding(10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
@@ -690,12 +854,12 @@ fun DogramaCizimEkrani(
                 if (sutunGenislikleri.size > 1) {
                     Spacer(modifier = Modifier.height(4.dp))
                     Row(
-                        modifier = Modifier.fillMaxWidth(0.82f),
+                        modifier = Modifier.fillMaxWidth(0.88f),
                         horizontalArrangement = Arrangement.SpaceEvenly
                     ) {
                         sutunGenislikleri.forEachIndexed { index, gen ->
                             OlcuEtiketi(
-                                metin = "$gen mm",
+                                metin = "$gen mm ✎",
                                 kucuk = true,
                                 onClick = {
                                     duzenlenenOlcuTipi = "SUTUN"
@@ -731,7 +895,7 @@ fun DogramaCizimEkrani(
                         if (satirYukseklikleri.size > 1) {
                             satirYukseklikleri.forEachIndexed { index, yuk ->
                                 OlcuEtiketi(
-                                    metin = "$yuk",
+                                    metin = "$yuk\n✎",
                                     kucuk = true,
                                     onClick = {
                                         duzenlenenOlcuTipi = "SATIR"
@@ -757,19 +921,42 @@ fun DogramaCizimEkrani(
                                     canvasBounds = coords.boundsInRoot()
                                 }
                         ) {
-                            val kasaKalinlik = 18.dp.toPx()
-                            val kayitKalinlik = 12.dp.toPx()
+                            val kasaKalinlik = 20.dp.toPx()
+                            val kayitKalinlik = 14.dp.toPx()
+                            val renk = profilRengi
 
+                            // Dış gölge & kasa profili
                             drawRect(
-                                color = Color.White,
-                                topLeft = Offset.Zero,
+                                color = Color.Black.copy(alpha = 0.08f),
+                                topLeft = Offset(4.dp.toPx(), 4.dp.toPx()),
                                 size = size
                             )
                             drawRect(
-                                color = Color(0xFF2D3748),
+                                color = renk.anaRenk,
+                                topLeft = Offset.Zero,
+                                size = size
+                            )
+                            // Kasa iç ve dış çıta çizgileri
+                            drawRect(
+                                color = renk.acikRenk,
+                                topLeft = Offset(1.dp.toPx(), 1.dp.toPx()),
+                                size = Size(size.width - 2.dp.toPx(), size.height - 2.dp.toPx()),
+                                style = Stroke(width = 1.5.dp.toPx())
+                            )
+                            drawRect(
+                                color = renk.cizgiRengi,
                                 topLeft = Offset.Zero,
                                 size = size,
                                 style = Stroke(width = 2.dp.toPx())
+                            )
+                            drawRect(
+                                color = renk.cizgiRengi,
+                                topLeft = Offset(kasaKalinlik, kasaKalinlik),
+                                size = Size(
+                                    (size.width - kasaKalinlik * 2).coerceAtLeast(10f),
+                                    (size.height - kasaKalinlik * 2).coerceAtLeast(10f)
+                                ),
+                                style = Stroke(width = 1.5.dp.toPx())
                             )
 
                             val icSol = kasaKalinlik
@@ -793,18 +980,19 @@ fun DogramaCizimEkrani(
                                         ust = mevcutY,
                                         gen = hucreGen,
                                         yuk = hucreYuk,
-                                        dolgu = hucre?.dolgu ?: DolguTuru.SABIT_CAM
+                                        dolgu = hucre?.dolgu ?: DolguTuru.SABIT_CAM,
+                                        renk = renk
                                     )
 
                                     if (c < sutunGenislikleri.lastIndex) {
                                         val kayitX = mevcutX + hucreGen
                                         drawRect(
-                                            color = Color.White,
+                                            color = renk.anaRenk,
                                             topLeft = Offset(kayitX - kayitKalinlik / 2, icUst),
                                             size = Size(kayitKalinlik, icYuk)
                                         )
                                         drawRect(
-                                            color = Color(0xFF4A5568),
+                                            color = renk.cizgiRengi,
                                             topLeft = Offset(kayitX - kayitKalinlik / 2, icUst),
                                             size = Size(kayitKalinlik, icYuk),
                                             style = Stroke(width = 1.5.dp.toPx())
@@ -817,12 +1005,12 @@ fun DogramaCizimEkrani(
                                 if (r < satirYukseklikleri.lastIndex) {
                                     val kayitY = mevcutY + hucreYuk
                                     drawRect(
-                                        color = Color.White,
+                                        color = renk.anaRenk,
                                         topLeft = Offset(icSol, kayitY - kayitKalinlik / 2),
                                         size = Size(icGen, kayitKalinlik)
                                     )
                                     drawRect(
-                                        color = Color(0xFF4A5568),
+                                        color = renk.cizgiRengi,
                                         topLeft = Offset(icSol, kayitY - kayitKalinlik / 2),
                                         size = Size(icGen, kayitKalinlik),
                                         style = Stroke(width = 1.5.dp.toPx())
@@ -837,16 +1025,17 @@ fun DogramaCizimEkrani(
             }
         }
 
+        // Sürüklenen öğe önizlemesi
         suruklenenArac?.let { arac ->
             Box(
                 modifier = Modifier
                     .offset {
                         IntOffset(
-                            x = (suruklemeKonumu.x - 60f).roundToInt(),
+                            x = (suruklemeKonumu.x - 65f).roundToInt(),
                             y = (suruklemeKonumu.y - 60f).roundToInt()
                         )
                     }
-                    .background(Color(0xFF2B6CB0), RoundedCornerShape(8.dp))
+                    .background(Color(0xFF1E40AF), RoundedCornerShape(8.dp))
                     .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
                 Text(
@@ -859,60 +1048,112 @@ fun DogramaCizimEkrani(
         }
     }
 
+    // Ölçü Düzenleme Penceresi (Kayıtlı bölmelerde komşu/kalan kısım toplam ölçüden düşer)
     if (duzenlenenOlcuTipi != null) {
         val baslik = when (duzenlenenOlcuTipi) {
             "TOPLAM_GEN" -> "Toplam Genişlik (mm)"
             "TOPLAM_YUK" -> "Toplam Yükseklik (mm)"
-            "SUTUN" -> "${duzenlenenIndex + 1}. Bölme Genişliği (mm)"
-            "SATIR" -> "${duzenlenenIndex + 1}. Kat Yüksekliği (mm)"
+            "SUTUN" -> "${duzenlenenIndex + 1}. Yatay Bölme Genişliği (mm)"
+            "SATIR" -> "${duzenlenenIndex + 1}. Dikey Kat Yüksekliği (mm)"
             else -> "Ölçü Girin (mm)"
+        }
+
+        val aciklama = when (duzenlenenOlcuTipi) {
+            "SUTUN" -> if (sutunGenislikleri.size > 1) {
+                "Toplam en ($toplamGen mm) korunur, fark yan bölmeden düşülür."
+            } else {
+                "Tek bölme ölçüsü güncellenir."
+            }
+
+            "SATIR" -> if (satirYukseklikleri.size > 1) {
+                "Toplam boy ($toplamYuk mm) korunur, fark üst/alt kısımdan düşülür."
+            } else {
+                "Tek kat ölçüsü güncellenir."
+            }
+
+            else -> "Yeni ölçü değeri girin."
         }
 
         AlertDialog(
             onDismissRequest = { duzenlenenOlcuTipi = null },
-            title = { Text(baslik) },
+            title = { Text(baslik, fontSize = 17.sp, fontWeight = FontWeight.Bold) },
             text = {
-                OutlinedTextField(
-                    value = duzenlenenDegerText,
-                    onValueChange = { duzenlenenDegerText = it.filter { c -> c.isDigit() } },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(aciklama, fontSize = 12.sp, color = Color(0xFF475569))
+                    OutlinedTextField(
+                        value = duzenlenenDegerText,
+                        onValueChange = { duzenlenenDegerText = it.filter { c -> c.isDigit() } },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             },
             confirmButton = {
                 Button(onClick = {
-                    val yeniDeger = (duzenlenenDegerText.toIntOrNull() ?: 500).coerceIn(200, 6000)
+                    val girilen = duzenlenenDegerText.toIntOrNull() ?: 500
+                    gecmisKaydet()
+
                     when (duzenlenenOlcuTipi) {
                         "TOPLAM_GEN" -> {
+                            val yeniToplam = girilen.coerceIn(300, 6000)
                             val mevcutToplam = sutunGenislikleri.sum().coerceAtLeast(1)
                             val oranli = sutunGenislikleri.map {
-                                ((it.toFloat() / mevcutToplam) * yeniDeger).roundToInt().coerceAtLeast(150)
+                                ((it.toFloat() / mevcutToplam) * yeniToplam).roundToInt().coerceAtLeast(150)
                             }.toMutableList()
-                            val fark = yeniDeger - oranli.sum()
+                            val fark = yeniToplam - oranli.sum()
                             oranli[oranli.lastIndex] = (oranli.last() + fark).coerceAtLeast(150)
                             sutunGenislikleri = oranli
                         }
 
                         "TOPLAM_YUK" -> {
+                            val yeniToplam = girilen.coerceIn(300, 4000)
                             val mevcutToplam = satirYukseklikleri.sum().coerceAtLeast(1)
                             val oranli = satirYukseklikleri.map {
-                                ((it.toFloat() / mevcutToplam) * yeniDeger).roundToInt().coerceAtLeast(150)
+                                ((it.toFloat() / mevcutToplam) * yeniToplam).roundToInt().coerceAtLeast(150)
                             }.toMutableList()
-                            val fark = yeniDeger - oranli.sum()
+                            val fark = yeniToplam - oranli.sum()
                             oranli[oranli.lastIndex] = (oranli.last() + fark).coerceAtLeast(150)
                             satirYukseklikleri = oranli
                         }
 
                         "SUTUN" -> {
-                            sutunGenislikleri = sutunGenislikleri.toMutableList().apply {
-                                this[duzenlenenIndex] = yeniDeger
+                            if (sutunGenislikleri.size == 1) {
+                                sutunGenislikleri = listOf(girilen.coerceIn(300, 6000))
+                            } else {
+                                val liste = sutunGenislikleri.toMutableList()
+                                val hedefToplam = liste.sum()
+                                val komsuIndex = if (duzenlenenIndex < liste.lastIndex) {
+                                    duzenlenenIndex + 1
+                                } else {
+                                    duzenlenenIndex - 1
+                                }
+                                val minBolme = 150
+                                val maxSecili = (hedefToplam - minBolme).coerceAtLeast(minBolme)
+                                val yeniSecili = girilen.coerceIn(minBolme, maxSecili)
+                                liste[duzenlenenIndex] = yeniSecili
+                                liste[komsuIndex] = (hedefToplam - yeniSecili).coerceAtLeast(minBolme)
+                                sutunGenislikleri = liste
                             }
                         }
 
                         "SATIR" -> {
-                            satirYukseklikleri = satirYukseklikleri.toMutableList().apply {
-                                this[duzenlenenIndex] = yeniDeger
+                            if (satirYukseklikleri.size == 1) {
+                                satirYukseklikleri = listOf(girilen.coerceIn(300, 4000))
+                            } else {
+                                val liste = satirYukseklikleri.toMutableList()
+                                val hedefToplam = liste.sum()
+                                val komsuIndex = if (duzenlenenIndex < liste.lastIndex) {
+                                    duzenlenenIndex + 1
+                                } else {
+                                    duzenlenenIndex - 1
+                                }
+                                val minBolme = 150
+                                val maxSecili = (hedefToplam - minBolme).coerceAtLeast(minBolme)
+                                val yeniSecili = girilen.coerceIn(minBolme, maxSecili)
+                                liste[duzenlenenIndex] = yeniSecili
+                                liste[komsuIndex] = (hedefToplam - yeniSecili).coerceAtLeast(minBolme)
+                                satirYukseklikleri = liste
                             }
                         }
                     }
@@ -938,16 +1179,16 @@ fun OlcuEtiketi(
 ) {
     Surface(
         shape = RoundedCornerShape(6.dp),
-        color = Color(0xFFEBF8FF),
+        color = Color.White,
         modifier = Modifier
-            .border(1.dp, Color(0xFF3182CE), RoundedCornerShape(6.dp))
+            .border(1.dp, Color(0xFF2563EB), RoundedCornerShape(6.dp))
             .clickable { onClick() }
     ) {
         Text(
             text = metin,
-            fontSize = if (kucuk) 11.sp else 13.sp,
+            fontSize = if (kucuk) 11.sp else 12.sp,
             fontWeight = FontWeight.Bold,
-            color = Color(0xFF2B6CB0),
+            color = Color(0xFF1E3A8A),
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
         )
@@ -959,9 +1200,10 @@ private fun DrawScope.cizHucre(
     ust: Float,
     gen: Float,
     yuk: Float,
-    dolgu: DolguTuru
+    dolgu: DolguTuru,
+    renk: ProfilRengi
 ) {
-    val icBosluk = 4.dp.toPx()
+    val icBosluk = 3.dp.toPx()
     val s = sol + icBosluk
     val u = ust + icBosluk
     val g = (gen - icBosluk * 2).coerceAtLeast(4f)
@@ -969,36 +1211,44 @@ private fun DrawScope.cizHucre(
 
     if (dolgu == DolguTuru.LAMBRI) {
         drawRect(
-            color = Color(0xFFF7FAFC),
+            color = renk.acikRenk,
             topLeft = Offset(s, u),
             size = Size(g, y)
         )
-        val cizgiAraligi = 10.dp.toPx()
-        var lx = s + cizgiAraligi
+        val lambaAraligi = 12.dp.toPx()
+        var lx = s + lambaAraligi
         while (lx < s + g) {
             drawLine(
-                color = Color(0xFFCBD5E0),
+                color = renk.koyuRenk.copy(alpha = 0.55f),
                 start = Offset(lx, u),
                 end = Offset(lx, u + y),
-                strokeWidth = 1.dp.toPx()
+                strokeWidth = 1.5.dp.toPx()
             )
-            lx += cizgiAraligi
+            lx += lambaAraligi
         }
     } else {
+        // Gerçekçi cam yansıma gradyan hissi (üst-sol açık, alt-sağ cam mavisi)
         drawRect(
-            color = Color(0xFFD6EEF8),
+            color = Color(0xFFBEE3F8),
             topLeft = Offset(s, u),
             size = Size(g, y)
+        )
+        drawRect(
+            color = Color(0xFFE0F2FE).copy(alpha = 0.65f),
+            topLeft = Offset(s, u),
+            size = Size(g, y * 0.45f)
         )
     }
 
+    // Cam çıtası / göz çerçevesi
     drawRect(
-        color = Color(0xFF4A5568),
+        color = renk.cizgiRengi,
         topLeft = Offset(s, u),
         size = Size(g, y),
         style = Stroke(width = 1.5.dp.toPx())
     )
 
+    // Kanat profili
     val kanatMi = dolgu in listOf(
         DolguTuru.SOL_KANAT,
         DolguTuru.SAG_KANAT,
@@ -1007,16 +1257,22 @@ private fun DrawScope.cizHucre(
         DolguTuru.SURME_KANAT
     )
     if (kanatMi) {
-        val kPay = 7.dp.toPx()
+        val kPay = 8.dp.toPx()
         if (g > kPay * 2 && y > kPay * 2) {
             drawRect(
-                color = Color.White,
+                color = renk.anaRenk,
                 topLeft = Offset(s, u),
                 size = Size(g, y),
                 style = Stroke(width = kPay)
             )
             drawRect(
-                color = Color(0xFF2D3748),
+                color = renk.cizgiRengi,
+                topLeft = Offset(s, u),
+                size = Size(g, y),
+                style = Stroke(width = 1.5.dp.toPx())
+            )
+            drawRect(
+                color = renk.cizgiRengi,
                 topLeft = Offset(s + kPay, u + kPay),
                 size = Size(g - kPay * 2, y - kPay * 2),
                 style = Stroke(width = 1.2.dp.toPx())
@@ -1025,28 +1281,20 @@ private fun DrawScope.cizHucre(
     }
 
     val kesikli = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f)
-    val cizgiRengi = Color(0xFF1A365D)
+    val cizgiRengi = Color(0xFF0F172A)
     val kalinlik = 1.8.dp.toPx()
 
     when (dolgu) {
         DolguTuru.SOL_KANAT -> {
             drawLine(cizgiRengi, Offset(s, u), Offset(s + g, u + y / 2f), kalinlik, pathEffect = kesikli)
             drawLine(cizgiRengi, Offset(s, u + y), Offset(s + g, u + y / 2f), kalinlik, pathEffect = kesikli)
-            drawRect(
-                cizgiRengi,
-                Offset(s + g - 6.dp.toPx(), u + y / 2f - 10.dp.toPx()),
-                Size(3.dp.toPx(), 20.dp.toPx())
-            )
+            drawRect(cizgiRengi, Offset(s + g - 6.dp.toPx(), u + y / 2f - 10.dp.toPx()), Size(3.dp.toPx(), 20.dp.toPx()))
         }
 
         DolguTuru.SAG_KANAT -> {
             drawLine(cizgiRengi, Offset(s + g, u), Offset(s, u + y / 2f), kalinlik, pathEffect = kesikli)
             drawLine(cizgiRengi, Offset(s + g, u + y), Offset(s, u + y / 2f), kalinlik, pathEffect = kesikli)
-            drawRect(
-                cizgiRengi,
-                Offset(s + 3.dp.toPx(), u + y / 2f - 10.dp.toPx()),
-                Size(3.dp.toPx(), 20.dp.toPx())
-            )
+            drawRect(cizgiRengi, Offset(s + 3.dp.toPx(), u + y / 2f - 10.dp.toPx()), Size(3.dp.toPx(), 20.dp.toPx()))
         }
 
         DolguTuru.CIFT_ACILIM -> {
@@ -1054,11 +1302,7 @@ private fun DrawScope.cizHucre(
             drawLine(cizgiRengi, Offset(s, u + y), Offset(s + g, u + y / 2f), kalinlik, pathEffect = kesikli)
             drawLine(cizgiRengi, Offset(s, u + y), Offset(s + g / 2f, u), kalinlik, pathEffect = kesikli)
             drawLine(cizgiRengi, Offset(s + g, u + y), Offset(s + g / 2f, u), kalinlik, pathEffect = kesikli)
-            drawRect(
-                cizgiRengi,
-                Offset(s + g - 6.dp.toPx(), u + y / 2f - 10.dp.toPx()),
-                Size(3.dp.toPx(), 20.dp.toPx())
-            )
+            drawRect(cizgiRengi, Offset(s + g - 6.dp.toPx(), u + y / 2f - 10.dp.toPx()), Size(3.dp.toPx(), 20.dp.toPx()))
         }
 
         DolguTuru.VASISTAS -> {
@@ -1083,14 +1327,14 @@ private fun DrawScope.cizHucre(
         DolguTuru.SABIT_CAM -> {
             drawLine(
                 Color.White.copy(alpha = 0.85f),
-                Offset(s + g * 0.35f, u + y * 0.35f),
-                Offset(s + g * 0.55f, u + y * 0.15f),
+                Offset(s + g * 0.30f, u + y * 0.35f),
+                Offset(s + g * 0.52f, u + y * 0.14f),
                 2.dp.toPx()
             )
             drawLine(
                 Color.White.copy(alpha = 0.85f),
-                Offset(s + g * 0.42f, u + y * 0.45f),
-                Offset(s + g * 0.65f, u + y * 0.22f),
+                Offset(s + g * 0.38f, u + y * 0.45f),
+                Offset(s + g * 0.62f, u + y * 0.20f),
                 2.dp.toPx()
             )
         }
