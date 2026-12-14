@@ -232,7 +232,7 @@ fun SistemSecimEkrani(
         Text("2. Adım: Doğrama Sistemini Seçin", fontSize = 22.sp, fontWeight = FontWeight.Bold)
         Spacer(modifier = Modifier.height(20.dp))
 
-        SistemTuru.values().forEach { sistem ->
+        SistemTuru.entries.forEach { sistem ->
             val secili = sistem == secilenSistem
             Card(
                 modifier = Modifier
