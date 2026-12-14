@@ -988,5 +988,3 @@ private fun DrawScope.cizHucre(
             )
         }
         DolguTuru.LAMBRI -> Unit
-    }
-}
