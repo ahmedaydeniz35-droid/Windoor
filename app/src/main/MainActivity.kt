@@ -553,11 +553,17 @@ fun DogramaCizimEkrani(
                                         detectDragGestures(
                                             onDragStart = { offset ->
                                                 suruklenenArac = arac
-                                                suruklemeKonumu = chipBounds.topLeft + offset
+                                                suruklemeKonumu = Offset(
+                                                    x = chipBounds.left + offset.x,
+                                                    y = chipBounds.top + offset.y
+                                                )
                                             },
                                             onDrag = { change, dragAmount ->
                                                 change.consume()
-                                                suruklemeKonumu += dragAmount
+                                                suruklemeKonumu = Offset(
+                                                    x = suruklemeKonumu.x + dragAmount.x,
+                                                    y = suruklemeKonumu.y + dragAmount.y
+                                                )
                                             },
                                             onDragEnd = {
                                                 suruklenenArac?.let {
@@ -760,8 +766,8 @@ fun DogramaCizimEkrani(
                 modifier = Modifier
                     .offset {
                         IntOffset(
-                            (suruklemeKonumu.x - 60f).roundToInt(),
-                            (suruklemeKonumu.y - 60f).roundToInt()
+                            x = (suruklemeKonumu.x - 60f).roundToInt(),
+                            y = (suruklemeKonumu.y - 60f).roundToInt()
                         )
                     }
                     .background(Color(0xFF2B6CB0), RoundedCornerShape(8.dp))
@@ -988,3 +994,5 @@ private fun DrawScope.cizHucre(
             )
         }
         DolguTuru.LAMBRI -> Unit
+    }
+}
