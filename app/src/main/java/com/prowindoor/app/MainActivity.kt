@@ -21,6 +21,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -75,9 +76,11 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -395,6 +398,9 @@ fun DogramaCizimEkrani(
     onYeniProje: () -> Unit
 ) {
     val context = LocalContext.current
+    val density = LocalDensity.current
+    val kasaKalinlikPx = with(density) { 22.dp.toPx() }
+
     val baslangicDurum = remember(sistem, baslangicGenislik, baslangicYukseklik) {
         CizimDurumu(listOf(baslangicGenislik), listOf(baslangicYukseklik), listOf(DogramaHucre(0, 0, 0, varsayilanDolgu(sistem))), ProfilRengi.BEYAZ)
     }
@@ -410,7 +416,9 @@ fun DogramaCizimEkrani(
     var suruklenenArac by remember { mutableStateOf<AracTuru?>(null) }
     var suruklemeKonumu by remember { mutableStateOf(Offset.Zero) }
     var hedefHucre by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var seciliHucre by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var cizimKutuBounds by remember { mutableStateOf(Rect.Zero) }
+    var rootCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var duzenlenenOlcuTipi by remember { mutableStateOf<String?>(null) }
     var duzenlenenIndex by remember { mutableStateOf(0) }
     var duzenlenenDegerText by remember { mutableStateOf("") }
@@ -442,33 +450,37 @@ fun DogramaCizimEkrani(
         aktifDurum = aktifDurum.copy(sutunGenislikleri = yeniSutunlar, satirYukseklikleri = yeniSatirlar, hucreler = liste)
     }
 
-    fun hucreBul(nokta: Offset): Pair<Int, Int>? {
-        if (cizimKutuBounds.isEmpty || !cizimKutuBounds.contains(nokta)) return null
-        val icX = (nokta.x - cizimKutuBounds.left).coerceIn(0f, cizimKutuBounds.width)
-        val icY = (nokta.y - cizimKutuBounds.top).coerceIn(0f, cizimKutuBounds.height)
+    fun hucreBul(windowNokta: Offset): Pair<Int, Int>? {
+        if (cizimKutuBounds.isEmpty || !cizimKutuBounds.contains(windowNokta)) return null
+        val icSol = cizimKutuBounds.left + kasaKalinlikPx
+        val icUst = cizimKutuBounds.top + kasaKalinlikPx
+        val icGen = (cizimKutuBounds.width - kasaKalinlikPx * 2f).coerceAtLeast(1f)
+        val icYuk = (cizimKutuBounds.height - kasaKalinlikPx * 2f).coerceAtLeast(1f)
 
-        val hedefXmm = (icX / cizimKutuBounds.width.coerceAtLeast(1f)) * toplamGen.coerceAtLeast(1)
-        val hedefYmm = (icY / cizimKutuBounds.height.coerceAtLeast(1f)) * toplamYuk.coerceAtLeast(1)
+        val oranX = ((windowNokta.x - icSol) / icGen).coerceIn(0f, 0.9999f)
+        val oranY = ((windowNokta.y - icUst) / icYuk).coerceIn(0f, 0.9999f)
+
+        val hedefXmm = oranX * toplamGen.coerceAtLeast(1)
+        val hedefYmm = oranY * toplamYuk.coerceAtLeast(1)
 
         var accX = 0f
         var sutun = sutunGenislikleri.lastIndex
         for (i in sutunGenislikleri.indices) {
             accX += sutunGenislikleri[i]
-            if (hedefXmm <= accX) { sutun = i; break }
+            if (hedefXmm < accX) { sutun = i; break }
         }
 
         var accY = 0f
         var satir = satirYukseklikleri.lastIndex
         for (i in satirYukseklikleri.indices) {
             accY += satirYukseklikleri[i]
-            if (hedefYmm <= accY) { satir = i; break }
+            if (hedefYmm < accY) { satir = i; break }
         }
         return satir to sutun
     }
 
-    fun birakmaIsleminiUygula(arac: AracTuru, birakmaNoktasi: Offset) {
-        val (hedefSatir, hedefSutun) = hucreBul(birakmaNoktasi) ?: return
-
+    fun araciHucreyeUygula(arac: AracTuru, hedefSatir: Int, hedefSutun: Int) {
+        if (hedefSatir !in satirYukseklikleri.indices || hedefSutun !in sutunGenislikleri.indices) return
         when (arac) {
             AracTuru.DIKEY_KAYIT -> {
                 val mevcut = sutunGenislikleri[hedefSutun]
@@ -477,6 +489,7 @@ fun DogramaCizimEkrani(
                     val y1 = mevcut / 2
                     val yeni = sutunGenislikleri.toMutableList().apply { removeAt(hedefSutun); add(hedefSutun, y1); add(hedefSutun + 1, mevcut - y1) }
                     hucreleriYenidenOlustur(yeni, satirYukseklikleri)
+                    seciliHucre = hedefSatir to hedefSutun
                 }
             }
             AracTuru.YATAY_KAYIT -> {
@@ -486,6 +499,7 @@ fun DogramaCizimEkrani(
                     val y1 = mevcut / 2
                     val yeni = satirYukseklikleri.toMutableList().apply { removeAt(hedefSatir); add(hedefSatir, y1); add(hedefSatir + 1, mevcut - y1) }
                     hucreleriYenidenOlustur(sutunGenislikleri, yeni)
+                    seciliHucre = hedefSatir to hedefSutun
                 }
             }
             else -> {
@@ -509,7 +523,7 @@ fun DogramaCizimEkrani(
     }
 
     val guncelHucreBul by rememberUpdatedState(::hucreBul)
-    val guncelBirakma by rememberUpdatedState(::birakmaIsleminiUygula)
+    val guncelUygula by rememberUpdatedState(::araciHucreyeUygula)
 
     val aracListesi = remember(sistem) {
         if (sistem == SistemTuru.SURME) {
@@ -519,7 +533,7 @@ fun DogramaCizimEkrani(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(modifier = Modifier.fillMaxSize().onGloballyPositioned { rootCoords = it }) {
         Column(modifier = Modifier.fillMaxSize()) {
             // Üst Bar
             Row(
@@ -579,32 +593,41 @@ fun DogramaCizimEkrani(
             // Araç Menüsü
             Surface(shadowElevation = 4.dp, color = Color.White, modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    val hedefBilgi = hedefHucre?.let { " • Hedef: S${it.first + 1}/G${it.second + 1}" } ?: ""
-                    Text("Sürükle-bırak (kaydın sol/sağ gözüne bırak)$hedefBilgi", fontSize = 10.sp, color = Color(0xFF475569))
+                    val hedefBilgi = hedefHucre?.let { " • Hedef: S${it.first + 1}/G${it.second + 1}" }
+                        ?: seciliHucre?.let { " • Seçili: S${it.first + 1}/G${it.second + 1}" } ?: ""
+                    Text("Sürükle-bırak veya göze dokunup araca tıkla$hedefBilgi", fontSize = 10.sp, color = Color(0xFF475569))
                     aracListesi.chunked(5).forEach { satirAraclari ->
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             satirAraclari.forEach { arac ->
-                                var chipBounds by remember { mutableStateOf(Rect.Zero) }
+                                var chipCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
                                 val vurgulu = arac in listOf(AracTuru.CIFT_ACILIM, AracTuru.CIFT_SURME, AracTuru.DORTLU_SURME)
                                 Box(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier.weight(1f)
-                                        .onGloballyPositioned { chipBounds = it.boundsInWindow() }
+                                        .onGloballyPositioned { chipCoords = it }
+                                        .clickable {
+                                            seciliHucre?.let { (sr, sc) -> guncelUygula(arac, sr, sc) }
+                                        }
                                         .pointerInput(arac) {
                                             detectDragGestures(
-                                                onDragStart = { offset ->
+                                                onDragStart = { localOffset ->
                                                     suruklenenArac = arac
-                                                    val baslangic = Offset(chipBounds.left + offset.x, chipBounds.top + offset.y)
-                                                    suruklemeKonumu = baslangic
-                                                    hedefHucre = guncelHucreBul(baslangic)
+                                                    val winPos = chipCoords?.localToWindow(localOffset) ?: localOffset
+                                                    suruklemeKonumu = winPos
+                                                    hedefHucre = guncelHucreBul(winPos)
                                                 },
-                                                onDrag = { change, dragAmount ->
+                                                onDrag = { change, _ ->
                                                     change.consume()
-                                                    suruklemeKonumu = Offset(suruklemeKonumu.x + dragAmount.x, suruklemeKonumu.y + dragAmount.y)
-                                                    hedefHucre = guncelHucreBul(suruklemeKonumu)
+                                                    val winPos = chipCoords?.localToWindow(change.position) ?: suruklemeKonumu
+                                                    suruklemeKonumu = winPos
+                                                    hedefHucre = guncelHucreBul(winPos)
                                                 },
                                                 onDragEnd = {
-                                                    suruklenenArac?.let { guncelBirakma(it, suruklemeKonumu) }
+                                                    val h = guncelHucreBul(suruklemeKonumu)
+                                                    val a = suruklenenArac
+                                                    if (a != null && h != null) {
+                                                        guncelUygula(a, h.first, h.second)
+                                                    }
                                                     suruklenenArac = null
                                                     hedefHucre = null
                                                 },
@@ -665,11 +688,22 @@ fun DogramaCizimEkrani(
                             w to (w / oran.coerceAtLeast(0.25f))
                         }
 
+                        var canvasCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+
                         Canvas(
                             modifier = Modifier
                                 .width(kutuW)
                                 .height(kutuH)
-                                .onGloballyPositioned { cizimKutuBounds = it.boundsInWindow() }
+                                .onGloballyPositioned {
+                                    canvasCoords = it
+                                    cizimKutuBounds = it.boundsInWindow()
+                                }
+                                .pointerInput(Unit) {
+                                    detectTapGestures { localPos ->
+                                        val winPos = canvasCoords?.localToWindow(localPos) ?: return@detectTapGestures
+                                        seciliHucre = guncelHucreBul(winPos)
+                                    }
+                                }
                         ) {
                             val kasaKalinlik = 22.dp.toPx()
                             val kayitKalinlik = 15.dp.toPx()
@@ -736,13 +770,14 @@ fun DogramaCizimEkrani(
                                 mevcutY += hucreYuk
                             }
 
-                            hedefHucre?.let { (hr, hc) ->
+                            val vurguluHucre = hedefHucre ?: seciliHucre
+                            vurguluHucre?.let { (hr, hc) ->
                                 if (hr in satirYukseklikleri.indices && hc in sutunGenislikleri.indices) {
                                     val hSol = icSol + icGen * (sutunGenislikleri.take(hc).sum().toFloat() / toplamGen.coerceAtLeast(1))
                                     val hUst = icUst + icYuk * (satirYukseklikleri.take(hr).sum().toFloat() / toplamYuk.coerceAtLeast(1))
                                     val hGen = icGen * (sutunGenislikleri[hc].toFloat() / toplamGen.coerceAtLeast(1))
                                     val hYuk = icYuk * (satirYukseklikleri[hr].toFloat() / toplamYuk.coerceAtLeast(1))
-                                    drawRect(color = Color(0xFF2563EB).copy(alpha = 0.22f), topLeft = Offset(hSol, hUst), size = Size(hGen, hYuk))
+                                    drawRect(color = Color(0xFF2563EB).copy(alpha = if (hedefHucre != null) 0.25f else 0.12f), topLeft = Offset(hSol, hUst), size = Size(hGen, hYuk))
                                     drawRect(color = Color(0xFF1D4ED8), topLeft = Offset(hSol, hUst), size = Size(hGen, hYuk), style = Stroke(width = 3.dp.toPx()))
                                 }
                             }
@@ -753,8 +788,9 @@ fun DogramaCizimEkrani(
         }
 
         suruklenenArac?.let { arac ->
+            val yerel = rootCoords?.windowToLocal(suruklemeKonumu) ?: suruklemeKonumu
             Box(
-                modifier = Modifier.offset { IntOffset((suruklemeKonumu.x - 65f).roundToInt(), (suruklemeKonumu.y - 60f).roundToInt()) }
+                modifier = Modifier.offset { IntOffset((yerel.x - 65f).roundToInt(), (yerel.y - 60f).roundToInt()) }
                     .background(Color(0xFF1E40AF), RoundedCornerShape(8.dp)).padding(horizontal = 14.dp, vertical = 10.dp)
             ) { Text(arac.ad, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp) }
         }
