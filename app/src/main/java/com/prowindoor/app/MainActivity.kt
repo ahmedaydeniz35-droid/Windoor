@@ -75,7 +75,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -579,7 +579,8 @@ fun DogramaCizimEkrani(
             // Araç Menüsü
             Surface(shadowElevation = 4.dp, color = Color.White, modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text("Sürükle-bırak (kaydın sol/sağ gözüne bırak):", fontSize = 10.sp, color = Color(0xFF475569))
+                    val hedefBilgi = hedefHucre?.let { " • Hedef: S${it.first + 1}/G${it.second + 1}" } ?: ""
+                    Text("Sürükle-bırak (kaydın sol/sağ gözüne bırak)$hedefBilgi", fontSize = 10.sp, color = Color(0xFF475569))
                     aracListesi.chunked(5).forEach { satirAraclari ->
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             satirAraclari.forEach { arac ->
@@ -588,7 +589,7 @@ fun DogramaCizimEkrani(
                                 Box(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier.weight(1f)
-                                        .onGloballyPositioned { chipBounds = it.boundsInRoot() }
+                                        .onGloballyPositioned { chipBounds = it.boundsInWindow() }
                                         .pointerInput(arac) {
                                             detectDragGestures(
                                                 onDragStart = { offset ->
@@ -668,7 +669,7 @@ fun DogramaCizimEkrani(
                             modifier = Modifier
                                 .width(kutuW)
                                 .height(kutuH)
-                                .onGloballyPositioned { cizimKutuBounds = it.boundsInRoot() }
+                                .onGloballyPositioned { cizimKutuBounds = it.boundsInWindow() }
                         ) {
                             val kasaKalinlik = 22.dp.toPx()
                             val kayitKalinlik = 15.dp.toPx()
