@@ -86,7 +86,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.io.OutputStream
 import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.roundToInt
 
 enum class Adim { MUSTERI, SISTEM, OLCU, CIZIM }
@@ -409,6 +408,7 @@ fun DogramaCizimEkrani(
     var ileriYigini by remember { mutableStateOf<List<CizimDurumu>>(emptyList()) }
     var suruklenenArac by remember { mutableStateOf<AracTuru?>(null) }
     var suruklemeKonumu by remember { mutableStateOf(Offset.Zero) }
+    var hedefHucre by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var cizimKutuBounds by remember { mutableStateOf(Rect.Zero) }
     var duzenlenenOlcuTipi by remember { mutableStateOf<String?>(null) }
     var duzenlenenIndex by remember { mutableStateOf(0) }
@@ -441,27 +441,32 @@ fun DogramaCizimEkrani(
         aktifDurum = aktifDurum.copy(sutunGenislikleri = yeniSutunlar, satirYukseklikleri = yeniSatirlar, hucreler = liste)
     }
 
-    fun birakmaIsleminiUygula(arac: AracTuru, birakmaNoktasi: Offset) {
-        if (cizimKutuBounds.isEmpty || !cizimKutuBounds.contains(birakmaNoktasi)) return
-        val icX = (birakmaNoktasi.x - cizimKutuBounds.left).coerceIn(0f, cizimKutuBounds.width)
-        val icY = (birakmaNoktasi.y - cizimKutuBounds.top).coerceIn(0f, cizimKutuBounds.height)
+    fun hucreBul(nokta: Offset): Pair<Int, Int>? {
+        if (cizimKutuBounds.isEmpty || !cizimKutuBounds.contains(nokta)) return null
+        val icX = (nokta.x - cizimKutuBounds.left).coerceIn(0f, cizimKutuBounds.width)
+        val icY = (nokta.y - cizimKutuBounds.top).coerceIn(0f, cizimKutuBounds.height)
 
         val hedefXmm = (icX / cizimKutuBounds.width.coerceAtLeast(1f)) * toplamGen.coerceAtLeast(1)
         val hedefYmm = (icY / cizimKutuBounds.height.coerceAtLeast(1f)) * toplamYuk.coerceAtLeast(1)
 
         var accX = 0f
-        var hedefSutun = sutunGenislikleri.lastIndex
+        var sutun = sutunGenislikleri.lastIndex
         for (i in sutunGenislikleri.indices) {
             accX += sutunGenislikleri[i]
-            if (hedefXmm <= accX) { hedefSutun = i; break }
+            if (hedefXmm <= accX) { sutun = i; break }
         }
 
         var accY = 0f
-        var hedefSatir = satirYukseklikleri.lastIndex
+        var satir = satirYukseklikleri.lastIndex
         for (i in satirYukseklikleri.indices) {
             accY += satirYukseklikleri[i]
-            if (hedefYmm <= accY) { hedefSatir = i; break }
+            if (hedefYmm <= accY) { satir = i; break }
         }
+        return satir to sutun
+    }
+
+    fun birakmaIsleminiUygula(arac: AracTuru, birakmaNoktasi: Offset) {
+        val (hedefSatir, hedefSutun) = hucreBul(birakmaNoktasi) ?: return
 
         when (arac) {
             AracTuru.DIKEY_KAYIT -> {
@@ -584,17 +589,24 @@ fun DogramaCizimEkrani(
                                             detectDragGestures(
                                                 onDragStart = { offset ->
                                                     suruklenenArac = arac
-                                                    suruklemeKonumu = Offset(chipBounds.left + offset.x, chipBounds.top + offset.y)
+                                                    val baslangic = Offset(chipBounds.left + offset.x, chipBounds.top + offset.y)
+                                                    suruklemeKonumu = baslangic
+                                                    hedefHucre = hucreBul(baslangic)
                                                 },
                                                 onDrag = { change, dragAmount ->
                                                     change.consume()
                                                     suruklemeKonumu = Offset(suruklemeKonumu.x + dragAmount.x, suruklemeKonumu.y + dragAmount.y)
+                                                    hedefHucre = hucreBul(suruklemeKonumu)
                                                 },
                                                 onDragEnd = {
                                                     suruklenenArac?.let { birakmaIsleminiUygula(it, suruklemeKonumu) }
                                                     suruklenenArac = null
+                                                    hedefHucre = null
                                                 },
-                                                onDragCancel = { suruklenenArac = null }
+                                                onDragCancel = {
+                                                    suruklenenArac = null
+                                                    hedefHucre = null
+                                                }
                                             )
                                         }
                                         .background(
@@ -720,6 +732,26 @@ fun DogramaCizimEkrani(
                                     drawRect(renk.cizgiRengi, Offset(icSol, ky - kayitKalinlik / 2), Size(icGen, kayitKalinlik), style = Stroke(width = 1.5.dp.toPx()))
                                 }
                                 mevcutY += hucreYuk
+                            }
+
+                            hedefHucre?.let { (hr, hc) ->
+                                if (hr in satirYukseklikleri.indices && hc in sutunGenislikleri.indices) {
+                                    val hSol = icSol + icGen * (sutunGenislikleri.take(hc).sum().toFloat() / toplamGen.coerceAtLeast(1))
+                                    val hUst = icUst + icYuk * (satirYukseklikleri.take(hr).sum().toFloat() / toplamYuk.coerceAtLeast(1))
+                                    val hGen = icGen * (sutunGenislikleri[hc].toFloat() / toplamGen.coerceAtLeast(1))
+                                    val hYuk = icYuk * (satirYukseklikleri[hr].toFloat() / toplamYuk.coerceAtLeast(1))
+                                    drawRect(
+                                        color = Color(0xFF2563EB).copy(alpha = 0.22f),
+                                        topLeft = Offset(hSol, hUst),
+                                        size = Size(hGen, hYuk)
+                                    )
+                                    drawRect(
+                                        color = Color(0xFF1D4ED8),
+                                        topLeft = Offset(hSol, hUst),
+                                        size = Size(hGen, hYuk),
+                                        style = Stroke(width = 3.dp.toPx())
+                                    )
+                                }
                             }
                         }
                     }
