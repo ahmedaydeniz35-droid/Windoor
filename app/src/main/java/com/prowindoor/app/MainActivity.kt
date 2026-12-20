@@ -57,6 +57,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -507,6 +508,9 @@ fun DogramaCizimEkrani(
         }
     }
 
+    val guncelHucreBul by rememberUpdatedState(::hucreBul)
+    val guncelBirakma by rememberUpdatedState(::birakmaIsleminiUygula)
+
     val aracListesi = remember(sistem) {
         if (sistem == SistemTuru.SURME) {
             listOf(AracTuru.DIKEY_KAYIT, AracTuru.YATAY_KAYIT, AracTuru.SURME_KANAT, AracTuru.CIFT_SURME, AracTuru.DORTLU_SURME, AracTuru.SABIT_CAM, AracTuru.LAMBRI, AracTuru.TEMIZLE)
@@ -591,15 +595,15 @@ fun DogramaCizimEkrani(
                                                     suruklenenArac = arac
                                                     val baslangic = Offset(chipBounds.left + offset.x, chipBounds.top + offset.y)
                                                     suruklemeKonumu = baslangic
-                                                    hedefHucre = hucreBul(baslangic)
+                                                    hedefHucre = guncelHucreBul(baslangic)
                                                 },
                                                 onDrag = { change, dragAmount ->
                                                     change.consume()
                                                     suruklemeKonumu = Offset(suruklemeKonumu.x + dragAmount.x, suruklemeKonumu.y + dragAmount.y)
-                                                    hedefHucre = hucreBul(suruklemeKonumu)
+                                                    hedefHucre = guncelHucreBul(suruklemeKonumu)
                                                 },
                                                 onDragEnd = {
-                                                    suruklenenArac?.let { birakmaIsleminiUygula(it, suruklemeKonumu) }
+                                                    suruklenenArac?.let { guncelBirakma(it, suruklemeKonumu) }
                                                     suruklenenArac = null
                                                     hedefHucre = null
                                                 },
@@ -670,14 +674,12 @@ fun DogramaCizimEkrani(
                             val kayitKalinlik = 15.dp.toPx()
                             val renk = profilRengi
 
-                            // 3D dış gölge
                             drawRoundRect(
                                 color = Color.Black.copy(alpha = 0.18f),
                                 topLeft = Offset(6.dp.toPx(), 8.dp.toPx()),
                                 size = size,
                                 cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
                             )
-                            // 3D kasa gradyanı
                             drawRect(
                                 brush = Brush.linearGradient(
                                     colors = listOf(renk.acikRenk, renk.anaRenk, renk.koyuRenk),
@@ -694,7 +696,6 @@ fun DogramaCizimEkrani(
                             val icGen = (size.width - kasaKalinlik * 2).coerceAtLeast(10f)
                             val icYuk = (size.height - kasaKalinlik * 2).coerceAtLeast(10f)
 
-                            // 45° gönye çizgileri
                             drawLine(renk.cizgiRengi.copy(alpha = 0.75f), Offset.Zero, Offset(icSol, icUst), 1.3.dp.toPx())
                             drawLine(renk.cizgiRengi.copy(alpha = 0.75f), Offset(size.width, 0f), Offset(icSol + icGen, icUst), 1.3.dp.toPx())
                             drawLine(renk.cizgiRengi.copy(alpha = 0.75f), Offset(0f, size.height), Offset(icSol, icUst + icYuk), 1.3.dp.toPx())
@@ -740,17 +741,8 @@ fun DogramaCizimEkrani(
                                     val hUst = icUst + icYuk * (satirYukseklikleri.take(hr).sum().toFloat() / toplamYuk.coerceAtLeast(1))
                                     val hGen = icGen * (sutunGenislikleri[hc].toFloat() / toplamGen.coerceAtLeast(1))
                                     val hYuk = icYuk * (satirYukseklikleri[hr].toFloat() / toplamYuk.coerceAtLeast(1))
-                                    drawRect(
-                                        color = Color(0xFF2563EB).copy(alpha = 0.22f),
-                                        topLeft = Offset(hSol, hUst),
-                                        size = Size(hGen, hYuk)
-                                    )
-                                    drawRect(
-                                        color = Color(0xFF1D4ED8),
-                                        topLeft = Offset(hSol, hUst),
-                                        size = Size(hGen, hYuk),
-                                        style = Stroke(width = 3.dp.toPx())
-                                    )
+                                    drawRect(color = Color(0xFF2563EB).copy(alpha = 0.22f), topLeft = Offset(hSol, hUst), size = Size(hGen, hYuk))
+                                    drawRect(color = Color(0xFF1D4ED8), topLeft = Offset(hSol, hUst), size = Size(hGen, hYuk), style = Stroke(width = 3.dp.toPx()))
                                 }
                             }
                         }
