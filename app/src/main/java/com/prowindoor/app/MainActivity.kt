@@ -1397,63 +1397,77 @@ fun EditorEkrani(kalem: Kalem, ayar: Ayar, onDegis: (Kalem) -> Unit, onGeri: () 
     var kokKoord by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var dialog by remember { mutableStateOf<String?>(null) }
 
+    // ÖNEMLİ: Tüm işlemler (dokunma, sürükle-bırak, ölçü, geri al) "kalemSon" üzerinden en güncel
+    // kalemi çağrı anında okur. Yerel fonksiyonların eski bir ekran karesinden kalan kopyası
+    // çağrılsa bile eski poz verisi kullanılmaz; böylece kayıt attıktan sonra kanat eklemek
+    // kaydı silmez ve doğru göze işler.
+    val kalemSon = rememberUpdatedState(kalem)
+
     val ic = kalem.icAlan()
     val yaprakListe = yapraklar(kalem.kok, ic)
     val gecerliSecili: Int? = secili?.takeIf { id -> yaprakListe.any { it.id == id } }
         ?: (if (yaprakListe.size == 1) yaprakListe[0].id else null)
     val seciliKutu = yaprakListe.firstOrNull { it.id == gecerliSecili }
 
+    fun seciliId(): Int? {
+        val k = kalemSon.value
+        val liste = yapraklar(k.kok, k.icAlan())
+        val s = secili
+        return if (s != null && liste.any { it.id == s }) s else if (liste.size == 1) liste[0].id else null
+    }
+
     fun toast(s: String) {
         Toast.makeText(ctx, s, Toast.LENGTH_SHORT).show()
     }
 
     fun uygula(yeni: Kalem) {
-        gecmis = (gecmis + kalem).takeLast(60)
+        gecmis = (gecmis + kalemSon.value).takeLast(60)
         ileri = emptyList()
         onDegis(yeni)
     }
 
     fun geriAl() {
         val o = gecmis.lastOrNull() ?: return
-        ileri = ileri + kalem
+        ileri = ileri + kalemSon.value
         gecmis = gecmis.dropLast(1)
         onDegis(o)
     }
 
     fun ileriAl() {
         val s = ileri.lastOrNull() ?: return
-        gecmis = gecmis + kalem
+        gecmis = gecmis + kalemSon.value
         ileri = ileri.dropLast(1)
         onDegis(s)
     }
 
     fun aracUygula(arac: Arac, id: Int) {
+        val k = kalemSon.value
         when (arac) {
             Arac.DIKEY, Arac.YATAY -> {
                 val yeniKok = bol(
-                    kalem.kok, kalem.icAlan(), id, arac == Arac.DIKEY,
-                    enBuyukId(kalem.kok) + 1, Dolgu.SABIT
+                    k.kok, k.icAlan(), id, arac == Arac.DIKEY,
+                    enBuyukId(k.kok) + 1, Dolgu.SABIT
                 )
                 if (yeniKok == null) {
                     toast("Bu göz bölünemeyecek kadar küçük.")
                 } else {
-                    uygula(kalem.copy(kok = yeniKok))
+                    uygula(k.copy(kok = yeniKok))
                     secili = id
                 }
             }
             Arac.SIL -> {
-                val yeniKok = kayitSil(kalem.kok, id)
+                val yeniKok = kayitSil(k.kok, id)
                 if (yeniKok == null) {
                     toast("Silinecek kayıt yok.")
                 } else {
-                    uygula(kalem.copy(kok = yeniKok))
+                    uygula(k.copy(kok = yeniKok))
                     secili = id
                 }
             }
             else -> {
                 val d = arac.dolgu
                 if (d != null) {
-                    uygula(kalem.copy(kok = dolguAta(kalem.kok, id, d)))
+                    uygula(k.copy(kok = dolguAta(k.kok, id, d)))
                     secili = id
                 }
             }
@@ -1461,24 +1475,22 @@ fun EditorEkrani(kalem: Kalem, ayar: Ayar, onDegis: (Kalem) -> Unit, onGeri: () 
     }
 
     fun gozBul(p: Offset): Int? {
+        val k = kalemSon.value
         val boy = cizimKoord?.size ?: return null
         val cw = boy.width.toFloat()
         val ch = boy.height.toFloat()
-        val d = cizimDuzeni(cw, ch, kalem.gen, kalem.yuk, cizimKenar(cw, ch))
+        val d = cizimDuzeni(cw, ch, k.gen, k.yuk, cizimKenar(cw, ch))
         val mx = (p.x - d.ox) / d.olcek
         val my = (p.y - d.oy) / d.olcek
-        if (mx < 0f || my < 0f || mx > kalem.gen || my > kalem.yuk) return null
-        return yaprakBul(kalem.kok, kalem.icAlan(), mx, my)
+        if (mx < 0f || my < 0f || mx > k.gen || my > k.yuk) return null
+        return yaprakBul(k.kok, k.icAlan(), mx, my)
     }
-
-    val aracUygulaSon by rememberUpdatedState(::aracUygula)
-    val gozBulSon by rememberUpdatedState(::gozBul)
 
     fun surukle(win: Offset) {
         val kok = kokKoord
         surukPos = if (kok != null && kok.isAttached) kok.windowToLocal(win) else win
         val cz = cizimKoord
-        hedef = if (cz != null && cz.isAttached) gozBulSon(cz.windowToLocal(win)) else null
+        hedef = if (cz != null && cz.isAttached) gozBul(cz.windowToLocal(win)) else null
     }
 
     val araclar = if (kalem.sistem == Sistem.SURME) {
@@ -1522,7 +1534,10 @@ fun EditorEkrani(kalem: Kalem, ayar: Ayar, onDegis: (Kalem) -> Unit, onGeri: () 
                     SecimChip("Yük " + kalem.yuk + " ✎", false) { dialog = "yuk" }
                     SecimChip("Adet " + kalem.adet + " ✎", false) { dialog = "adet" }
                     Spacer(Modifier.width(4.dp))
-                    RenkSecici(kalem.renk) { r -> if (r != kalem.renk) uygula(kalem.copy(renk = r)) }
+                    RenkSecici(kalem.renk) { r ->
+                        val k = kalemSon.value
+                        if (r != k.renk) uygula(k.copy(renk = r))
+                    }
                 }
             }
 
@@ -1537,7 +1552,7 @@ fun EditorEkrani(kalem: Kalem, ayar: Ayar, onDegis: (Kalem) -> Unit, onGeri: () 
                                     solMentese = ayar.solMentese,
                                     modifier = Modifier.weight(1f),
                                     onTap = {
-                                        val id = gecerliSecili
+                                        val id = seciliId()
                                         if (id == null) toast("Önce çizimde bir göze dokunun.") else aracUygula(a, id)
                                     },
                                     onBasla = { win ->
@@ -1548,7 +1563,7 @@ fun EditorEkrani(kalem: Kalem, ayar: Ayar, onDegis: (Kalem) -> Unit, onGeri: () 
                                     onBitir = {
                                         val aa = suruklenen
                                         val hh = hedef
-                                        if (aa != null && hh != null) aracUygulaSon(aa, hh)
+                                        if (aa != null && hh != null) aracUygula(aa, hh)
                                         suruklenen = null
                                         hedef = null
                                     },
@@ -1591,7 +1606,7 @@ fun EditorEkrani(kalem: Kalem, ayar: Ayar, onDegis: (Kalem) -> Unit, onGeri: () 
                     modifier = Modifier
                         .fillMaxSize()
                         .onGloballyPositioned { cizimKoord = it }
-                        .pointerInput(Unit) { detectTapGestures { p -> secili = gozBulSon(p) } }
+                        .pointerInput(Unit) { detectTapGestures { p -> secili = gozBul(p) } }
                 ) {
                     val d = cizimDuzeni(size.width, size.height, kalem.gen, kalem.yuk, cizimKenar(size.width, size.height))
                     cizPencere(kalem, d, CizimSecenek(true, true, gecerliSecili, hedef, ayar.solMentese))
@@ -1636,7 +1651,8 @@ fun EditorEkrani(kalem: Kalem, ayar: Ayar, onDegis: (Kalem) -> Unit, onGeri: () 
             "Genişlik (mm)", kalem.gen,
             "En az " + kalem.enAzGen() + ", en çok " + Olcu.MAX_GEN + " mm. Bölmeler orantılı güncellenir.",
             onTamam = { v ->
-                val yeni = kalem.olcuDegistir(v, kalem.yuk)
+                val k = kalemSon.value
+                val yeni = k.olcuDegistir(v, k.yuk)
                 if (yeni.gen != v) toast("Ölçü " + yeni.gen + " mm olarak ayarlandı (sınır).")
                 uygula(yeni)
                 dialog = null
@@ -1647,7 +1663,8 @@ fun EditorEkrani(kalem: Kalem, ayar: Ayar, onDegis: (Kalem) -> Unit, onGeri: () 
             "Yükseklik (mm)", kalem.yuk,
             "En az " + kalem.enAzYuk() + ", en çok " + Olcu.MAX_YUK + " mm. Bölmeler orantılı güncellenir.",
             onTamam = { v ->
-                val yeni = kalem.olcuDegistir(kalem.gen, v)
+                val k = kalemSon.value
+                val yeni = k.olcuDegistir(k.gen, v)
                 if (yeni.yuk != v) toast("Ölçü " + yeni.yuk + " mm olarak ayarlandı (sınır).")
                 uygula(yeni)
                 dialog = null
@@ -1657,7 +1674,7 @@ fun EditorEkrani(kalem: Kalem, ayar: Ayar, onDegis: (Kalem) -> Unit, onGeri: () 
         "adet" -> SayiDialog(
             "Adet", kalem.adet, "Aynı ölçü ve düzende kaç adet üretilecek?",
             onTamam = { v ->
-                uygula(kalem.copy(adet = v.coerceIn(1, 999)))
+                uygula(kalemSon.value.copy(adet = v.coerceIn(1, 999)))
                 dialog = null
             },
             onIptal = { dialog = null }
@@ -1673,7 +1690,7 @@ fun EditorEkrani(kalem: Kalem, ayar: Ayar, onDegis: (Kalem) -> Unit, onGeri: () 
                     if (dik) seciliKutu.r.w else seciliKutu.r.h,
                     "En az " + Olcu.MIN_GOZ + " mm. Komşu kayıt kaydırılır.",
                     onTamam = { v ->
-                        val yeni = kalem.gozOlcuUygula(id, dik, v)
+                        val yeni = kalemSon.value.gozOlcuUygula(id, dik, v)
                         if (yeni == null) toast("Bu ölçü verilemez (komşu gözler çok küçülür).") else uygula(yeni)
                         dialog = null
                     },
