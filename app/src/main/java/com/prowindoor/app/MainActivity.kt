@@ -651,31 +651,35 @@ private fun DrawScope.cizKanat(l: Float, t: Float, r: Float, b: Float, pal: Pale
     profilRam(l, t, r, b, kal, pal, lw)
 }
 
-private fun DrawScope.cizKulp(x: Float, y: Float, s: Float, lw: Float) {
-    val kw = maxOf(2.5f, 22f * s)
-    val kh = maxOf(8f, 110f * s)
+private fun DrawScope.cizKulp(x: Float, y: Float, s: Float, lw: Float, yatay: Boolean) {
+    val uzun = maxOf(8f, 110f * s)
+    val kisa = maxOf(2.5f, 22f * s)
+    val kw = if (yatay) uzun else kisa
+    val kh = if (yatay) kisa else uzun
+    val yaricap = minOf(kw, kh) / 2f
     drawRoundRect(
         color = Color.Black.copy(alpha = 0.25f),
         topLeft = Offset(x - kw / 2f + lw, y - kh / 2f + lw),
         size = Size(kw, kh),
-        cornerRadius = CornerRadius(kw / 2f, kw / 2f)
+        cornerRadius = CornerRadius(yaricap, yaricap)
     )
     drawRoundRect(
         color = Color(0xFFCBD5E1),
         topLeft = Offset(x - kw / 2f, y - kh / 2f),
         size = Size(kw, kh),
-        cornerRadius = CornerRadius(kw / 2f, kw / 2f)
+        cornerRadius = CornerRadius(yaricap, yaricap)
     )
     drawRoundRect(
         color = Color(0xFF334155),
         topLeft = Offset(x - kw / 2f, y - kh / 2f),
         size = Size(kw, kh),
-        cornerRadius = CornerRadius(kw / 2f, kw / 2f),
+        cornerRadius = CornerRadius(yaricap, yaricap),
         style = Stroke(maxOf(1f, lw * 0.6f))
     )
 }
 
-/** Açılım sembolü: kesik çizgilerin birleştiği sivri uç MENTEŞE tarafını gösterir, kulp karşı taraftadır. */
+/** Açılım sembolü: kesik çizgilerin birleştiği ok ucu KOL tarafını gösterir, menteşe karşı taraftadır.
+ *  Sol açılır: menteşe solda, ok sağa bakar, kol sağdadır. Vasistas: ok yukarı bakar, kol üsttedir. */
 private fun DrawScope.cizSembol(
     dolgu: Dolgu, l: Float, t: Float, r: Float, b: Float, lw: Float, solMentese: Boolean, s: Float
 ) {
@@ -686,16 +690,16 @@ private fun DrawScope.cizSembol(
     val solda = dolgu.menteseSolda(solMentese)
     val yarim = Olcu.KANAT * s * 0.5f
     if (solda != null) {
-        val mx = if (solda) l else r
-        val kx = if (solda) r else l
-        drawLine(renk, Offset(kx, t), Offset(mx, cy), lw, pathEffect = dash)
-        drawLine(renk, Offset(kx, b), Offset(mx, cy), lw, pathEffect = dash)
-        cizKulp(if (solda) r - yarim else l + yarim, cy, s, lw)
+        val menteseX = if (solda) l else r
+        val kolX = if (solda) r else l
+        drawLine(renk, Offset(menteseX, t), Offset(kolX, cy), lw, pathEffect = dash)
+        drawLine(renk, Offset(menteseX, b), Offset(kolX, cy), lw, pathEffect = dash)
+        cizKulp(if (solda) r - yarim else l + yarim, cy, s, lw, false)
     }
     if (dolgu.vasistasli()) {
-        drawLine(renk, Offset(l, t), Offset(cx, b), lw, pathEffect = dash)
-        drawLine(renk, Offset(r, t), Offset(cx, b), lw, pathEffect = dash)
-        if (solda == null) cizKulp(r - yarim, cy, s, lw)
+        drawLine(renk, Offset(l, b), Offset(cx, t), lw, pathEffect = dash)
+        drawLine(renk, Offset(r, b), Offset(cx, t), lw, pathEffect = dash)
+        if (solda == null) cizKulp(cx, t + yarim, s, lw, true)
     }
 }
 
@@ -1166,7 +1170,7 @@ fun AyarDialog(ayar: Ayar, onKaydet: (Ayar) -> Unit, onIptal: () -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Switch(checked = sol, onCheckedChange = { sol = it })
                     Spacer(Modifier.width(8.dp))
-                    Text("Sol kanatta menteşe solda çizilsin (standart). Kapatırsanız yönler ters çizilir.", fontSize = 11.sp, modifier = Modifier.weight(1f))
+                    Text("Sol kanatta menteşe solda, kol sağda çizilsin (ok ucu kol tarafını gösterir). Kapatırsanız sol ve sağ yer değiştirir.", fontSize = 11.sp, modifier = Modifier.weight(1f))
                 }
             }
         },
