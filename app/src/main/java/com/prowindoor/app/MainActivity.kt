@@ -1074,7 +1074,13 @@ fun ProWindoorApp() {
             kalem = kalem,
             ayar = depo.ayar,
             onDegis = { depo.kalemGuncelle(it) },
-            onGeri = { ekran = "liste" }
+            onGeri = { ekran = "liste" },
+            onYeniPoz = { sistem, g, y, renk, adet ->
+                val yeni = yeniKalem(System.currentTimeMillis(), "Poz", sistem, g, y, renk, adet, musteri.id)
+                depo.kalemEkle(yeni)
+                Toast.makeText(ctx, kalem.ad + " kaydedildi. Yeni poz açıldı.", Toast.LENGTH_SHORT).show()
+                duzenlenenId = yeni.id
+            }
         )
     } else if (ekran != "musteriler" && musteri != null) {
         BackHandler { ekran = "musteriler" }
@@ -1180,11 +1186,16 @@ fun SayiDialog(baslik: String, ilk: Int, ipucu: String, onTamam: (Int) -> Unit, 
 }
 
 @Composable
-fun YeniKalemDialog(onTamam: (Sistem, Int, Int, Renk, Int) -> Unit, onIptal: () -> Unit) {
-    var sistem by remember { mutableStateOf(Sistem.ACILIR) }
-    var genT by remember { mutableStateOf(Sistem.ACILIR.genVarsayilan.toString()) }
-    var yukT by remember { mutableStateOf(Sistem.ACILIR.yukVarsayilan.toString()) }
-    var renk by remember { mutableStateOf(Renk.BEYAZ) }
+fun YeniKalemDialog(
+    onTamam: (Sistem, Int, Int, Renk, Int) -> Unit,
+    onIptal: () -> Unit,
+    ilkSistem: Sistem = Sistem.ACILIR,
+    ilkRenk: Renk = Renk.BEYAZ
+) {
+    var sistem by remember { mutableStateOf(ilkSistem) }
+    var genT by remember { mutableStateOf(ilkSistem.genVarsayilan.toString()) }
+    var yukT by remember { mutableStateOf(ilkSistem.yukVarsayilan.toString()) }
+    var renk by remember { mutableStateOf(ilkRenk) }
     var adetT by remember { mutableStateOf("1") }
     AlertDialog(
         onDismissRequest = onIptal,
@@ -1601,7 +1612,13 @@ fun AracChip(
 // ===================================================================================
 
 @Composable
-fun EditorEkrani(kalem: Kalem, ayar: Ayar, onDegis: (Kalem) -> Unit, onGeri: () -> Unit) {
+fun EditorEkrani(
+    kalem: Kalem,
+    ayar: Ayar,
+    onDegis: (Kalem) -> Unit,
+    onGeri: () -> Unit,
+    onYeniPoz: (Sistem, Int, Int, Renk, Int) -> Unit
+) {
     val ctx = LocalContext.current
     var gecmis by remember(kalem.id) { mutableStateOf<List<Kalem>>(emptyList()) }
     var ileri by remember(kalem.id) { mutableStateOf<List<Kalem>>(emptyList()) }
@@ -1717,15 +1734,22 @@ fun EditorEkrani(kalem: Kalem, ayar: Ayar, onDegis: (Kalem) -> Unit, onGeri: () 
 
     Box(Modifier.fillMaxSize().onGloballyPositioned { kokKoord = it }) {
         Column(Modifier.fillMaxSize()) {
-            // üst çubuk
+            // üst çubuk: ortada "Poz Ekle"
             Row(
                 Modifier.fillMaxWidth().background(Color(0xFF1A365D)).padding(horizontal = 4.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TextButton(onClick = onGeri) { Text("← Liste", color = Color.White, fontSize = 13.sp) }
-                Column(Modifier.weight(1f)) {
-                    Text(kalem.ad, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
-                    Text(kalem.sistem.ad + " • " + kalem.renk.ad, color = Color(0xFFBEE3F8), fontSize = 10.sp, maxLines = 1)
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        kalem.ad + " • " + kalem.sistem.ad + " • " + kalem.renk.ad,
+                        color = Color(0xFFBEE3F8), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                    Button(
+                        onClick = { dialog = "yeniPoz" },
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 2.dp),
+                        modifier = Modifier.height(32.dp)
+                    ) { Text("＋ Poz Ekle", fontSize = 13.sp, fontWeight = FontWeight.Bold) }
                 }
                 OutlinedButton(
                     onClick = { geriAl() }, enabled = gecmis.isNotEmpty(),
@@ -1886,6 +1910,15 @@ fun EditorEkrani(kalem: Kalem, ayar: Ayar, onDegis: (Kalem) -> Unit, onGeri: () 
                 dialog = null
             },
             onIptal = { dialog = null }
+        )
+        "yeniPoz" -> YeniKalemDialog(
+            onTamam = { s, g, y, r, ad ->
+                dialog = null
+                onYeniPoz(s, g, y, r, ad)
+            },
+            onIptal = { dialog = null },
+            ilkSistem = kalemSon.value.sistem,
+            ilkRenk = kalemSon.value.renk
         )
         "adet" -> SayiDialog(
             "Adet", kalem.adet, "Aynı ölçü ve düzende kaç adet üretilecek?",
