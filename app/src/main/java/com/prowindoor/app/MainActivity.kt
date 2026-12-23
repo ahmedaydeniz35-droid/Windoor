@@ -342,18 +342,22 @@ data class Kalem(
     val yuk: Int,
     val renk: Renk,
     val adet: Int,
-    val kok: Node
+    val kok: Node,
+    val musteriId: Long = 0L
 ) {
     fun icAlan(): MmRect = MmRect(Olcu.KASA, Olcu.KASA, gen - 2 * Olcu.KASA, yuk - 2 * Olcu.KASA)
 }
 
-fun yeniKalem(id: Long, ad: String, sistem: Sistem, gen: Int, yuk: Int, renk: Renk, adet: Int): Kalem =
+fun yeniKalem(
+    id: Long, ad: String, sistem: Sistem, gen: Int, yuk: Int, renk: Renk, adet: Int, musteriId: Long = 0L
+): Kalem =
     Kalem(
         id, ad, sistem,
         gen.coerceIn(Olcu.MIN_GEN, Olcu.MAX_GEN),
         yuk.coerceIn(Olcu.MIN_YUK, Olcu.MAX_YUK),
         renk, adet.coerceIn(1, 999),
-        Leaf(0, varsayilanDolgu(sistem))
+        Leaf(0, varsayilanDolgu(sistem)),
+        musteriId
     )
 
 /** Mevcut bölmelerle verilebilecek en küçük dış genişlik / yükseklik (mm). */
@@ -513,7 +517,8 @@ fun kalemYaz(k: Kalem): String = listOf(
     k.id.toString(),
     java.net.URLEncoder.encode(k.ad, "UTF-8"),
     k.sistem.name, k.gen.toString(), k.yuk.toString(), k.renk.name, k.adet.toString(),
-    dugumYaz(k.kok)
+    dugumYaz(k.kok),
+    k.musteriId.toString()
 ).joinToString("|")
 
 fun kalemOku(satir: String): Kalem? = try {
@@ -526,7 +531,8 @@ fun kalemOku(satir: String): Kalem? = try {
         gen = p[3].toInt(), yuk = p[4].toInt(),
         renk = Renk.valueOf(p[5]),
         adet = p[6].toInt(),
-        kok = kok
+        kok = kok,
+        musteriId = p.getOrNull(8)?.toLongOrNull() ?: 0L
     )
 } catch (e: Exception) {
     null
@@ -548,6 +554,45 @@ fun ayarOku(s: String?): Ayar {
     } catch (e: Exception) {
         Ayar()
     }
+}
+
+// ------------------------------ Müşteriler -------------------------------------
+
+data class Musteri(val id: Long, val ad: String)
+
+fun musterileriYaz(l: List<Musteri>): String =
+    l.joinToString("\n") { it.id.toString() + "|" + java.net.URLEncoder.encode(it.ad, "UTF-8") }
+
+fun musterileriOku(s: String): List<Musteri> =
+    s.split("\n").filter { it.isNotBlank() }.mapNotNull { satir ->
+        try {
+            val p = satir.split("|")
+            Musteri(p[0].toLong(), java.net.URLDecoder.decode(p[1], "UTF-8"))
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+/** Poz numaraları her müşteri için ayrı ayrı 1'den başlar. */
+fun pozNumarala(l: List<Kalem>): List<Kalem> {
+    val sayac = HashMap<Long, Int>()
+    return l.map { k ->
+        val n = (sayac[k.musteriId] ?: 0) + 1
+        sayac[k.musteriId] = n
+        k.copy(ad = "Poz " + n)
+    }
+}
+
+class GocSonucu(val musteriler: List<Musteri>, val kalemler: List<Kalem>, val degisti: Boolean)
+
+/** Müşteri ayrımı olmayan eski kayıtları (musteriId = 0) tek bir müşteriye bağlar. */
+fun eskiVeriyiTasi(musteriler: List<Musteri>, kalemler: List<Kalem>, eskiAd: String, yeniId: Long): GocSonucu {
+    val sahipsiz = kalemler.filter { k -> musteriler.none { it.id == k.musteriId } }
+    if (sahipsiz.isEmpty()) return GocSonucu(musteriler, kalemler, false)
+    val liste = if (musteriler.isEmpty()) listOf(Musteri(yeniId, eskiAd.trim().ifBlank { "Müşteri 1" })) else musteriler
+    val hedef = liste[0].id
+    val yeniKalemler = kalemler.map { k -> if (liste.none { it.id == k.musteriId }) k.copy(musteriId = hedef) else k }
+    return GocSonucu(liste, yeniKalemler, true)
 }
 
 // ===================================================================================
@@ -934,30 +979,65 @@ fun String.sayi(varsayilan: Double): Double = this.replace(',', '.').toDoubleOrN
 class Depo(ctx: Context) {
     private val pref = ctx.getSharedPreferences("prowindoor_v2", Context.MODE_PRIVATE)
 
-    var musteri by mutableStateOf(pref.getString("musteri", "") ?: "")
+    var musteriler by mutableStateOf<List<Musteri>>(emptyList())
         private set
-    var kalemler by mutableStateOf(kalemleriOku(pref.getString("kalemler", "") ?: ""))
+    var kalemler by mutableStateOf<List<Kalem>>(emptyList())
         private set
     var ayar by mutableStateOf(ayarOku(pref.getString("ayar", null)))
         private set
 
-    fun musteriDegistir(s: String) {
-        musteri = s
-        pref.edit().putString("musteri", s).apply()
+    init {
+        val m0 = musterileriOku(pref.getString("musteriler", "") ?: "")
+        val k0 = kalemleriOku(pref.getString("kalemler", "") ?: "")
+        // Eski sürümde tek müşteri adı vardı; müşteri ayrımı olmayan kayıtlar o müşteriye bağlanır.
+        val goc = eskiVeriyiTasi(m0, k0, pref.getString("musteri", "") ?: "", System.currentTimeMillis())
+        musteriler = goc.musteriler
+        kalemler = pozNumarala(goc.kalemler)
+        if (goc.degisti) {
+            musterileriDiske()
+            kalemleriDiske()
+        }
     }
 
-    private fun kaydet(l: List<Kalem>) {
-        val duzgun = l.mapIndexed { i, k -> k.copy(ad = "Poz " + (i + 1)) }
-        kalemler = duzgun
-        pref.edit().putString("kalemler", kalemleriYaz(duzgun)).apply()
+    private fun musterileriDiske() {
+        pref.edit().putString("musteriler", musterileriYaz(musteriler)).apply()
     }
 
-    fun kalemEkle(k: Kalem) = kaydet(kalemler + k)
-    fun kalemGuncelle(k: Kalem) = kaydet(kalemler.map { if (it.id == k.id) k else it })
-    fun kalemSil(id: Long) = kaydet(kalemler.filter { it.id != id })
+    private fun kalemleriDiske() {
+        pref.edit().putString("kalemler", kalemleriYaz(kalemler)).apply()
+    }
+
+    private fun kalemleriKaydet(l: List<Kalem>) {
+        kalemler = pozNumarala(l)
+        kalemleriDiske()
+    }
+
+    fun kalemlerOf(musteriId: Long): List<Kalem> = kalemler.filter { it.musteriId == musteriId }
+
+    fun musteriEkle(ad: String): Long {
+        val m = Musteri(System.currentTimeMillis(), ad)
+        musteriler = musteriler + m
+        musterileriDiske()
+        return m.id
+    }
+
+    fun musteriAdDegistir(id: Long, ad: String) {
+        musteriler = musteriler.map { if (it.id == id) it.copy(ad = ad) else it }
+        musterileriDiske()
+    }
+
+    fun musteriSil(id: Long) {
+        musteriler = musteriler.filter { it.id != id }
+        musterileriDiske()
+        kalemleriKaydet(kalemler.filter { it.musteriId != id })
+    }
+
+    fun kalemEkle(k: Kalem) = kalemleriKaydet(kalemler + k)
+    fun kalemGuncelle(k: Kalem) = kalemleriKaydet(kalemler.map { if (it.id == k.id) k else it })
+    fun kalemSil(id: Long) = kalemleriKaydet(kalemler.filter { it.id != id })
     fun kalemKopyala(id: Long) {
         val k = kalemler.firstOrNull { it.id == id } ?: return
-        kaydet(kalemler + k.copy(id = System.currentTimeMillis()))
+        kalemleriKaydet(kalemler + k.copy(id = System.currentTimeMillis()))
     }
 
     fun ayarKaydet(a: Ayar) {
@@ -983,10 +1063,12 @@ class MainActivity : ComponentActivity() {
 fun ProWindoorApp() {
     val ctx = LocalContext.current
     val depo = remember { Depo(ctx.applicationContext) }
-    var ekran by rememberSaveable { mutableStateOf("liste") }
+    var ekran by rememberSaveable { mutableStateOf("musteriler") }
+    var musteriId by rememberSaveable { mutableStateOf(0L) }
     var duzenlenenId by rememberSaveable { mutableStateOf(0L) }
-    val kalem = depo.kalemler.firstOrNull { it.id == duzenlenenId }
-    if (ekran == "editor" && kalem != null) {
+    val musteri = depo.musteriler.firstOrNull { it.id == musteriId }
+    val kalem = depo.kalemler.firstOrNull { it.id == duzenlenenId && it.musteriId == musteriId }
+    if (ekran == "editor" && kalem != null && musteri != null) {
         BackHandler { ekran = "liste" }
         EditorEkrani(
             kalem = kalem,
@@ -994,8 +1076,16 @@ fun ProWindoorApp() {
             onDegis = { depo.kalemGuncelle(it) },
             onGeri = { ekran = "liste" }
         )
+    } else if (ekran != "musteriler" && musteri != null) {
+        BackHandler { ekran = "musteriler" }
+        ListeEkrani(
+            depo = depo,
+            musteri = musteri,
+            onGeri = { ekran = "musteriler" },
+            onAc = { id -> duzenlenenId = id; ekran = "editor" }
+        )
     } else {
-        ListeEkrani(depo = depo, onAc = { id -> duzenlenenId = id; ekran = "editor" })
+        MusteriEkrani(depo = depo, onAc = { id -> musteriId = id; ekran = "liste" })
     }
 }
 
@@ -1189,17 +1279,38 @@ fun AyarDialog(ayar: Ayar, onKaydet: (Ayar) -> Unit, onIptal: () -> Unit) {
 }
 
 // ===================================================================================
-// KALEM LİSTESİ EKRANI
+// MÜŞTERİ LİSTESİ EKRANI
 // ===================================================================================
 
 @Composable
-fun ListeEkrani(depo: Depo, onAc: (Long) -> Unit) {
-    val ctx = LocalContext.current
+fun MusteriAdDialog(baslik: String, ilk: String, onTamam: (String) -> Unit, onIptal: () -> Unit) {
+    var t by remember { mutableStateOf(ilk) }
+    AlertDialog(
+        onDismissRequest = onIptal,
+        title = { Text(baslik, fontSize = 17.sp, fontWeight = FontWeight.Bold) },
+        text = {
+            OutlinedTextField(
+                value = t,
+                onValueChange = { t = it },
+                label = { Text("Müşteri adı / iş yeri") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        },
+        confirmButton = {
+            Button(onClick = { onTamam(t.trim()) }, enabled = t.isNotBlank()) { Text("Kaydet") }
+        },
+        dismissButton = { TextButton(onClick = onIptal) { Text("İptal") } }
+    )
+}
+
+@Composable
+fun MusteriEkrani(depo: Depo, onAc: (Long) -> Unit) {
     var yeniDialog by remember { mutableStateOf(false) }
     var ayarDialog by remember { mutableStateOf(false) }
-    var silinecek by remember { mutableStateOf<Kalem?>(null) }
+    var adDegisecek by remember { mutableStateOf<Musteri?>(null) }
+    var silinecek by remember { mutableStateOf<Musteri?>(null) }
     val ayar = depo.ayar
-    val genelToplam = depo.kalemler.sumOf { birimFiyat(hesapla(it), it.renk, ayar) * it.adet }
 
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -1208,7 +1319,7 @@ fun ListeEkrani(depo: Depo, onAc: (Long) -> Unit) {
         ) {
             Column(Modifier.weight(1f)) {
                 Text("ProWindoor", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                Text("PVC doğrama çizim ve hesap", color = Color(0xFFBEE3F8), fontSize = 11.sp)
+                Text("Müşteriler", color = Color(0xFFBEE3F8), fontSize = 11.sp)
             }
             TextButton(onClick = { ayarDialog = true }) { Text("⚙ Ayarlar", color = Color(0xFFFBD38D)) }
         }
@@ -1216,22 +1327,123 @@ fun ListeEkrani(depo: Depo, onAc: (Long) -> Unit) {
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            OutlinedTextField(
-                value = depo.musteri,
-                onValueChange = { depo.musteriDegistir(it) },
-                label = { Text("Müşteri adı / iş yeri") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            if (depo.kalemler.isEmpty()) {
+            if (depo.musteriler.isEmpty()) {
                 Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color.White)) {
                     Column(Modifier.padding(16.dp)) {
-                        Text("Henüz kalem yok", fontWeight = FontWeight.Bold)
+                        Text("Henüz müşteri yok", fontWeight = FontWeight.Bold)
+                        Text(
+                            "Aşağıdaki \"Yeni müşteri\" düğmesiyle başlayın. Her müşterinin doğramaları ayrı tutulur.",
+                            fontSize = 12.sp, color = Color(0xFF475569)
+                        )
+                    }
+                }
+            }
+            depo.musteriler.forEach { m ->
+                val ks = depo.kalemlerOf(m.id)
+                val toplam = ks.sumOf { birimFiyat(hesapla(it), it.renk, ayar) * it.adet }
+                Card(
+                    Modifier.fillMaxWidth().clickable { onAc(m.id) },
+                    colors = CardDefaults.cardColors(containerColor = Color.White)
+                ) {
+                    Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(m.ad, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 2)
+                            Text(ks.size.toString() + " kalem", fontSize = 12.sp, color = Color(0xFF475569))
+                            Text(para(toplam) + " ₺", fontWeight = FontWeight.Bold, color = Color(0xFF166534))
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            TextButton(onClick = { adDegisecek = m }) { Text("Adı değiştir", fontSize = 12.sp) }
+                            TextButton(onClick = { silinecek = m }) { Text("Sil", fontSize = 12.sp, color = Color(0xFFDC2626)) }
+                        }
+                    }
+                }
+            }
+        }
+        Surface(shadowElevation = 8.dp, color = Color.White) {
+            Column(Modifier.fillMaxWidth().padding(10.dp)) {
+                Button(onClick = { yeniDialog = true }, modifier = Modifier.fillMaxWidth()) { Text("＋ Yeni müşteri") }
+            }
+        }
+    }
+
+    if (yeniDialog) {
+        MusteriAdDialog(
+            baslik = "Yeni müşteri",
+            ilk = "",
+            onTamam = { ad ->
+                val id = depo.musteriEkle(ad)
+                yeniDialog = false
+                onAc(id)
+            },
+            onIptal = { yeniDialog = false }
+        )
+    }
+    adDegisecek?.let { m ->
+        MusteriAdDialog(
+            baslik = "Müşteri adı",
+            ilk = m.ad,
+            onTamam = { ad -> depo.musteriAdDegistir(m.id, ad); adDegisecek = null },
+            onIptal = { adDegisecek = null }
+        )
+    }
+    silinecek?.let { m ->
+        val adet = depo.kalemlerOf(m.id).size
+        AlertDialog(
+            onDismissRequest = { silinecek = null },
+            title = { Text("Müşteri silinsin mi?") },
+            text = { Text(m.ad + " ve ona ait " + adet + " kalem kalıcı olarak silinecek.") },
+            confirmButton = { Button(onClick = { depo.musteriSil(m.id); silinecek = null }) { Text("Sil") } },
+            dismissButton = { TextButton(onClick = { silinecek = null }) { Text("Vazgeç") } }
+        )
+    }
+    if (ayarDialog) {
+        AyarDialog(
+            ayar = ayar,
+            onKaydet = { depo.ayarKaydet(it); ayarDialog = false },
+            onIptal = { ayarDialog = false }
+        )
+    }
+}
+
+// ===================================================================================
+// KALEM LİSTESİ EKRANI (seçili müşterinin doğramaları)
+// ===================================================================================
+
+@Composable
+fun ListeEkrani(depo: Depo, musteri: Musteri, onGeri: () -> Unit, onAc: (Long) -> Unit) {
+    val ctx = LocalContext.current
+    var yeniDialog by remember { mutableStateOf(false) }
+    var ayarDialog by remember { mutableStateOf(false) }
+    var silinecek by remember { mutableStateOf<Kalem?>(null) }
+    val ayar = depo.ayar
+    val kalemler = depo.kalemlerOf(musteri.id)
+    val genelToplam = kalemler.sumOf { birimFiyat(hesapla(it), it.renk, ayar) * it.adet }
+
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().background(Color(0xFF1A365D)).padding(horizontal = 6.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TextButton(onClick = onGeri) { Text("← Müşteriler", color = Color.White, fontSize = 13.sp) }
+            Column(Modifier.weight(1f)) {
+                Text(musteri.ad, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("Kalem listesi", color = Color(0xFFBEE3F8), fontSize = 11.sp)
+            }
+            TextButton(onClick = { ayarDialog = true }) { Text("⚙", color = Color(0xFFFBD38D), fontSize = 18.sp) }
+        }
+        Column(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            if (kalemler.isEmpty()) {
+                Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text("Bu müşteri için henüz kalem yok", fontWeight = FontWeight.Bold)
                         Text("Aşağıdaki \"Yeni kalem\" düğmesiyle pencere veya kapı çizmeye başlayın.", fontSize = 12.sp, color = Color(0xFF475569))
                     }
                 }
             }
-            depo.kalemler.forEach { k ->
+            kalemler.forEach { k ->
                 val h = hesapla(k)
                 val fiyat = birimFiyat(h, k.renk, ayar) * k.adet
                 Card(
@@ -1261,17 +1473,17 @@ fun ListeEkrani(depo: Depo, onAc: (Long) -> Unit) {
         Surface(shadowElevation = 8.dp, color = Color.White) {
             Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "Genel toplam: " + para(genelToplam) + " ₺  (" + depo.kalemler.size + " kalem)",
-                    fontWeight = FontWeight.Bold, fontSize = 14.sp
+                    musteri.ad + " toplamı: " + para(genelToplam) + " ₺  (" + kalemler.size + " kalem)",
+                    fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { yeniDialog = true }, modifier = Modifier.weight(1.4f)) { Text("＋ Yeni kalem") }
                     OutlinedButton(
                         onClick = {
-                            if (depo.kalemler.isEmpty()) {
+                            if (kalemler.isEmpty()) {
                                 Toast.makeText(ctx, "Önce bir kalem ekleyin.", Toast.LENGTH_SHORT).show()
                             } else {
-                                val uri = pdfOlustur(ctx, depo.musteri, depo.kalemler, ayar)
+                                val uri = pdfOlustur(ctx, musteri.ad, kalemler, ayar)
                                 if (uri == null) {
                                     Toast.makeText(ctx, "PDF kaydedilemedi.", Toast.LENGTH_LONG).show()
                                 } else {
@@ -1284,13 +1496,13 @@ fun ListeEkrani(depo: Depo, onAc: (Long) -> Unit) {
                     ) { Text("PDF") }
                     OutlinedButton(
                         onClick = {
-                            if (depo.kalemler.isEmpty()) {
+                            if (kalemler.isEmpty()) {
                                 Toast.makeText(ctx, "Önce bir kalem ekleyin.", Toast.LENGTH_SHORT).show()
                             } else {
-                                val n = jpgOlustur(ctx, depo.musteri, depo.kalemler, ayar)
+                                val n = jpgOlustur(ctx, musteri.ad, kalemler, ayar)
                                 Toast.makeText(
                                     ctx,
-                                    if (n > 0) "Galeriye kaydedildi ($n sayfa)." else "JPG kaydedilemedi.",
+                                    if (n > 0) "Galeriye kaydedildi (" + n + " sayfa)." else "JPG kaydedilemedi.",
                                     Toast.LENGTH_LONG
                                 ).show()
                             }
@@ -1305,7 +1517,7 @@ fun ListeEkrani(depo: Depo, onAc: (Long) -> Unit) {
     if (yeniDialog) {
         YeniKalemDialog(
             onTamam = { sistem, g, y, renk, adet ->
-                val k = yeniKalem(System.currentTimeMillis(), "Poz", sistem, g, y, renk, adet)
+                val k = yeniKalem(System.currentTimeMillis(), "Poz", sistem, g, y, renk, adet, musteri.id)
                 depo.kalemEkle(k)
                 yeniDialog = false
                 onAc(k.id)
