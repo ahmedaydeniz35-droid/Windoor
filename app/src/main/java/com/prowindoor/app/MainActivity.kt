@@ -613,7 +613,8 @@ class CizimSecenek(
     val etiketler: Boolean,
     val secili: Int?,
     val hedef: Int?,
-    val solMentese: Boolean
+    val solMentese: Boolean,
+    val duzenIsareti: Boolean = false
 )
 
 private fun DrawScope.profilRam(l: Float, t: Float, r: Float, b: Float, kal: Float, pal: Palet, lw: Float) {
@@ -868,20 +869,39 @@ fun DrawScope.cizPencere(k: Kalem, d: CizimDuzeni, sec: CizimSecenek) {
             boya.textSize = ts
             boya.color = android.graphics.Color.rgb(30, 58, 138)
             val cr = Color(0xFF1E3A8A)
+            val dolgu = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+            dolgu.color = android.graphics.Color.rgb(219, 234, 254)
+            val kenarKalem = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+            kenarKalem.color = android.graphics.Color.rgb(37, 99, 235)
+            kenarKalem.style = android.graphics.Paint.Style.STROKE
+            kenarKalem.strokeWidth = maxOf(1f, lw * 0.8f)
+            // dokunarak değiştirilebilen ölçülerin arkasına açık mavi "düğme" zemini çizer
+            fun hap(cx: Float, taban: Float, metin: String) {
+                if (!sec.duzenIsareti) return
+                val w = boya.measureText(metin)
+                val kutu = RectF(cx - w / 2f - ts * 0.55f, taban - ts * 1.0f, cx + w / 2f + ts * 0.55f, taban + ts * 0.4f)
+                nc.drawRoundRect(kutu, ts * 0.45f, ts * 0.45f, dolgu)
+                nc.drawRoundRect(kutu, ts * 0.45f, ts * 0.45f, kenarKalem)
+            }
             val oy2 = t0 - ts * 1.4f
             drawLine(cr, Offset(l0, oy2), Offset(r0, oy2), lw)
             drawLine(cr, Offset(l0, oy2 - ts * 0.4f), Offset(l0, oy2 + ts * 0.4f), lw)
             drawLine(cr, Offset(r0, oy2 - ts * 0.4f), Offset(r0, oy2 + ts * 0.4f), lw)
-            nc.drawText("${k.gen}", (l0 + r0) / 2f, oy2 - ts * 0.35f, boya)
+            val ustMetin = k.gen.toString()
+            val ustTaban = oy2 - ts * 0.35f
+            hap((l0 + r0) / 2f, ustTaban, ustMetin)
+            nc.drawText(ustMetin, (l0 + r0) / 2f, ustTaban, boya)
             val ox2 = l0 - ts * 1.4f
             drawLine(cr, Offset(ox2, t0), Offset(ox2, b0), lw)
             drawLine(cr, Offset(ox2 - ts * 0.4f, t0), Offset(ox2 + ts * 0.4f, t0), lw)
             drawLine(cr, Offset(ox2 - ts * 0.4f, b0), Offset(ox2 + ts * 0.4f, b0), lw)
+            val solMetin = k.yuk.toString()
             val tx = ox2 - ts * 0.35f
             val ty = (t0 + b0) / 2f
             nc.save()
             nc.rotate(-90f, tx, ty)
-            nc.drawText("${k.yuk}", tx, ty, boya)
+            hap(tx, ty, solMetin)
+            nc.drawText(solMetin, tx, ty, boya)
             nc.restore()
         }
     }
@@ -1147,6 +1167,45 @@ fun RenkSecici(secili: Renk, onSec: (Renk) -> Unit) {
                 )
             }
         }
+    }
+}
+
+@Composable
+fun AdetKutusu(adet: Int, modifier: Modifier, onClick: () -> Unit) {
+    Column(
+        modifier
+            .clickable { onClick() }
+            .background(Color.White, RoundedCornerShape(10.dp))
+            .border(1.dp, Color(0xFFCBD5E1), RoundedCornerShape(10.dp))
+            .padding(vertical = 5.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text("Adet", fontSize = 10.sp, color = Color(0xFF475569), maxLines = 1)
+        Text(adet.toString() + " ✎", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A), maxLines = 1)
+    }
+}
+
+@Composable
+fun RenkKutusu(r: Renk, secili: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val p = palet(r)
+    Column(
+        modifier
+            .clickable { onClick() }
+            .background(if (secili) Color(0xFFDBEAFE) else Color.White, RoundedCornerShape(10.dp))
+            .border(
+                if (secili) 2.dp else 1.dp,
+                if (secili) Color(0xFF2563EB) else Color(0xFFCBD5E1),
+                RoundedCornerShape(10.dp)
+            )
+            .padding(vertical = 5.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(Modifier.size(20.dp).background(p.ana, CircleShape).border(1.dp, Color(0xFF64748B), CircleShape))
+        Spacer(Modifier.height(2.dp))
+        Text(
+            r.ad, fontSize = 10.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip,
+            fontWeight = if (secili) FontWeight.Bold else FontWeight.Normal, color = Color(0xFF0F172A)
+        )
     }
 }
 
@@ -1719,6 +1778,24 @@ fun EditorEkrani(
         return yaprakBul(k.kok, k.icAlan(), mx, my)
     }
 
+    /** Çizimin üstündeki (genişlik) ya da solundaki (yükseklik) ölçü alanına dokunuldu mu? */
+    fun olcuBul(p: Offset): String? {
+        val k = kalemSon.value
+        val boy = cizimKoord?.size ?: return null
+        val cw = boy.width.toFloat()
+        val ch = boy.height.toFloat()
+        val d = cizimDuzeni(cw, ch, k.gen, k.yuk, cizimKenar(cw, ch))
+        val ts = (minOf(cw, ch) / 26f).coerceIn(11f, 40f)
+        val sol = d.ox
+        val ust = d.oy
+        val sag = d.ox + k.gen * d.olcek
+        val alt = d.oy + k.yuk * d.olcek
+        val pay = ts * 3.2f
+        if (p.y >= ust - pay && p.y <= ust && p.x >= sol - ts && p.x <= sag + ts) return "gen"
+        if (p.x >= sol - pay && p.x <= sol && p.y >= ust - ts && p.y <= alt + ts) return "yuk"
+        return null
+    }
+
     fun surukle(win: Offset) {
         val kok = kokKoord
         surukPos = if (kok != null && kok.isAttached) kok.windowToLocal(win) else win
@@ -1763,20 +1840,19 @@ fun EditorEkrani(
                 Spacer(Modifier.width(4.dp))
             }
 
-            // ölçü ve renk şeridi
+            // adet ve renkler: hepsi yan yana, kaydırma yok
             Surface(color = Color(0xFFF8FAFC), modifier = Modifier.fillMaxWidth()) {
                 Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 5.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    SecimChip("Gen " + kalem.gen + " ✎", false) { dialog = "gen" }
-                    SecimChip("Yük " + kalem.yuk + " ✎", false) { dialog = "yuk" }
-                    SecimChip("Adet " + kalem.adet + " ✎", false) { dialog = "adet" }
-                    Spacer(Modifier.width(4.dp))
-                    RenkSecici(kalem.renk) { r ->
-                        val k = kalemSon.value
-                        if (r != k.renk) uygula(k.copy(renk = r))
+                    AdetKutusu(kalem.adet, Modifier.weight(1f)) { dialog = "adet" }
+                    Renk.entries.forEach { r ->
+                        RenkKutusu(r, r == kalem.renk, Modifier.weight(1f)) {
+                            val k = kalemSon.value
+                            if (r != k.renk) uygula(k.copy(renk = r))
+                        }
                     }
                 }
             }
@@ -1834,7 +1910,7 @@ fun EditorEkrani(
                     TextButton(onClick = { dialog = "gozYuk" }, contentPadding = PaddingValues(horizontal = 6.dp)) { Text("Yükseklik ✎", fontSize = 11.sp) }
                 } else {
                     Text(
-                        "Bir göze dokunun, ya da aracı sürükleyip göze bırakın.",
+                        "Göze dokun veya aracı sürükle • ölçüye dokununca değişir",
                         fontSize = 11.sp, color = Color(0xFF475569), modifier = Modifier.padding(vertical = 10.dp)
                     )
                 }
@@ -1846,10 +1922,15 @@ fun EditorEkrani(
                     modifier = Modifier
                         .fillMaxSize()
                         .onGloballyPositioned { cizimKoord = it }
-                        .pointerInput(Unit) { detectTapGestures { p -> secili = gozBul(p) } }
+                        .pointerInput(Unit) {
+                            detectTapGestures { p ->
+                                val o = olcuBul(p)
+                                if (o != null) dialog = o else secili = gozBul(p)
+                            }
+                        }
                 ) {
                     val d = cizimDuzeni(size.width, size.height, kalem.gen, kalem.yuk, cizimKenar(size.width, size.height))
-                    cizPencere(kalem, d, CizimSecenek(true, true, gecerliSecili, hedef, ayar.solMentese))
+                    cizPencere(kalem, d, CizimSecenek(true, true, gecerliSecili, hedef, ayar.solMentese, true))
                 }
             }
 
