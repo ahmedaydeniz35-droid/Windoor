@@ -142,8 +142,6 @@ fun Dolgu.surmeAdedi(): Int = when (this) {
     else -> 0
 }
 
-/** true: menteşe solda, false: menteşe sağda, null: yana açılmaz.
- *  solMentese=true iken "Sol" kanatların menteşesi solda çizilir (standart). */
 fun Dolgu.menteseSolda(solMentese: Boolean): Boolean? = when (this) {
     Dolgu.SOL_ACILIR, Dolgu.SOL_CIFT -> solMentese
     Dolgu.SAG_ACILIR, Dolgu.SAG_CIFT -> !solMentese
@@ -160,8 +158,6 @@ fun varsayilanDolgu(sistem: Sistem): Dolgu =
 
 sealed class Node
 data class Leaf(val id: Int, val dolgu: Dolgu) : Node()
-
-/** dikey=true: dikey kayıt (sol|sağ). ilk: bölgenin sol/üst kenarından kayıt ORTASINA mm. */
 data class Split(val dikey: Boolean, val ilk: Int, val a: Node, val b: Node) : Node()
 
 data class MmRect(val x: Int, val y: Int, val w: Int, val h: Int) {
@@ -181,7 +177,6 @@ fun cocuklar(s: Split, r: MmRect): Pair<MmRect, MmRect> {
     }
 }
 
-/** Bir düğümün verilen eksendeki (dikey=true: genişlik) mümkün olan en küçük ölçüsü. */
 fun enAz(n: Node, dikey: Boolean): Int = when (n) {
     is Leaf -> Olcu.MIN_GOZ
     is Split ->
@@ -214,7 +209,6 @@ fun kayitlar(n: Node, r: MmRect, out: MutableList<KayitKutu> = mutableListOf()):
     return out
 }
 
-/** (x, y) noktası (mm, kasa dış köşesine göre) hangi gözün içinde? Kayıt bandı ortasından bölünür. */
 fun yaprakBul(n: Node, r: MmRect, x: Float, y: Float): Int = when (n) {
     is Leaf -> n.id
     is Split -> {
@@ -235,7 +229,6 @@ fun enBuyukId(n: Node): Int = when (n) {
     is Split -> maxOf(enBuyukId(n.a), enBuyukId(n.b))
 }
 
-/** Gözü ikiye böler. Sol/üst göz eski id ve dolguyu korur, sağ/alt göz yeniId ile bos dolguyu alır. */
 fun bol(n: Node, r: MmRect, id: Int, dikey: Boolean, yeniId: Int, bos: Dolgu): Node? = when (n) {
     is Leaf -> {
         if (n.id != id) {
@@ -262,7 +255,68 @@ fun bol(n: Node, r: MmRect, id: Int, dikey: Boolean, yeniId: Int, bos: Dolgu): N
     }
 }
 
-/** Seçili gözü, doğrudan bağlı olduğu kayıtla birleştirir (kardeş göz silinir). */
+private fun sadeceDikeyZincir(node: Node): List<Leaf>? = when (node) {
+    is Leaf -> listOf(node)
+    is Split -> if (node.dikey) {
+        val l = sadeceDikeyZincir(node.a)
+        val r = sadeceDikeyZincir(node.b)
+        if (l != null && r != null) l + r else null
+    } else null
+}
+
+private fun dikeyEsitZincirKur(yapraklar: List<Leaf>, toplamGen: Int): Node? {
+    val nCount = yapraklar.size
+    if (nCount == 0) return null
+    if (nCount == 1) return yapraklar.first()
+    val toplamKayit = (nCount - 1) * Olcu.KAYIT
+    val gozGen = (toplamGen - toplamKayit) / nCount
+    if (gozGen < Olcu.MIN_GOZ) return null
+    fun kur(idx: Int): Node =
+        if (idx == yapraklar.lastIndex) yapraklar[idx]
+        else Split(true, gozGen + Olcu.KAYIT / 2, yapraklar[idx], kur(idx + 1))
+    return kur(0)
+}
+
+/**
+ * Poz boşken veya dikey şeritteyken yeni dikey kayıt N+1 eşit parçaya böler.
+ * Yatay kayıtlı şeritlerde ilgili şeridi eşit (N+1) bölmeye çalışır, olmazsa standart bol'a düşer.
+ */
+fun dikeyEsitBol(kok: Node, ic: MmRect, hedefId: Int, yeniId: Int, bos: Dolgu): Node? {
+    val kokZincir = sadeceDikeyZincir(kok)
+    if (kokZincir != null && icerir(kok, hedefId)) {
+        return dikeyEsitZincirKur(kokZincir + Leaf(yeniId, bos), ic.w)
+    }
+
+    fun seritteBol(node: Node, r: MmRect): Node? = when (node) {
+        is Leaf -> null
+        is Split -> {
+            val (ra, rb) = cocuklar(node, r)
+            val inA = icerir(node.a, hedefId)
+            val inB = icerir(node.b, hedefId)
+            if (!inA && !inB) null
+            else if (node.dikey) {
+                val zincir = sadeceDikeyZincir(node)
+                if (zincir != null) {
+                    dikeyEsitZincirKur(zincir + Leaf(yeniId, bos), r.w)
+                } else {
+                    if (inA) seritteBol(node.a, ra)?.let { node.copy(a = it) }
+                    else seritteBol(node.b, rb)?.let { node.copy(b = it) }
+                }
+            } else {
+                if (inA) {
+                    seritteBol(node.a, ra)?.let { node.copy(a = it) }
+                        ?: bol(node.a, ra, hedefId, true, yeniId, bos)?.let { node.copy(a = it) }
+                } else {
+                    seritteBol(node.b, rb)?.let { node.copy(b = it) }
+                        ?: bol(node.b, rb, hedefId, true, yeniId, bos)?.let { node.copy(b = it) }
+                }
+            }
+        }
+    }
+
+    return seritteBol(kok, ic) ?: bol(kok, ic, hedefId, true, yeniId, bos)
+}
+
 fun kayitSil(n: Node, id: Int): Node? = when (n) {
     is Leaf -> null
     is Split -> {
@@ -289,7 +343,6 @@ fun dolguAta(n: Node, id: Int, d: Dolgu): Node = when (n) {
     is Split -> n.copy(a = dolguAta(n.a, id, d), b = dolguAta(n.b, id, d))
 }
 
-/** Toplam ölçü değişince gözleri orantılı yeniden ölçekler (alt gözlerin en küçük ölçüleri korunur). */
 fun olcekle(n: Node, eskiW: Int, eskiH: Int, yeniW: Int, yeniH: Int): Node = when (n) {
     is Leaf -> n
     is Split -> {
@@ -310,7 +363,6 @@ fun olcekle(n: Node, eskiW: Int, eskiH: Int, yeniW: Int, yeniH: Int): Node = whe
     }
 }
 
-/** Bir gözün genişliğini (dikey=true) ya da yüksekliğini hedef mm yapar; en yakın uygun kayıt kaydırılır. */
 fun gozOlcuAyarla(n: Node, r: MmRect, id: Int, dikey: Boolean, hedef: Int): Node? {
     if (n !is Split) return null
     val (ra, rb) = cocuklar(n, r)
@@ -360,7 +412,6 @@ fun yeniKalem(
         musteriId
     )
 
-/** Mevcut bölmelerle verilebilecek en küçük dış genişlik / yükseklik (mm). */
 fun Kalem.enAzGen(): Int = maxOf(Olcu.MIN_GEN, enAz(kok, true) + 2 * Olcu.KASA)
 fun Kalem.enAzYuk(): Int = maxOf(Olcu.MIN_YUK, enAz(kok, false) + 2 * Olcu.KASA)
 
@@ -372,7 +423,6 @@ fun Kalem.olcuDegistir(yeniGen: Int, yeniYuk: Int): Kalem {
     return copy(gen = g, yuk = y, kok = olcekle(kok, eski.w, eski.h, yeni.w, yeni.h))
 }
 
-/** Seçili gözün genişlik/yükseklik ölçüsünü değiştirir; mümkün değilse null. */
 fun Kalem.gozOlcuUygula(id: Int, dikey: Boolean, hedef: Int): Kalem? {
     if (hedef < Olcu.MIN_GOZ) return null
     val ic = icAlan()
@@ -387,22 +437,22 @@ fun Kalem.gozOlcuUygula(id: Int, dikey: Boolean, hedef: Int): Kalem? {
 // ------------------------------ Hesap ve fiyat ---------------------------------
 
 data class Ayar(
-    val profil: Double = 150.0,      // TL / metre profil
-    val cam: Double = 900.0,         // TL / m2 cam
-    val panel: Double = 700.0,       // TL / m2 lambri panel
-    val aksesuar: Double = 350.0,    // TL / hareketli kanat (kol, menteşe, kilit)
-    val renkFarki: Double = 20.0,    // beyaz dışı renklerde profil fiyatına % ilave
-    val solMentese: Boolean = true   // sol kanatta menteşe solda çizilsin
+    val profil: Double = 150.0,
+    val cam: Double = 900.0,
+    val panel: Double = 700.0,
+    val aksesuar: Double = 350.0,
+    val renkFarki: Double = 20.0,
+    val solMentese: Boolean = true
 )
 
 data class Hesap(
-    val kasa: Double,        // m
-    val kayit: Double,       // m
-    val kanat: Double,       // m
-    val cam: Double,         // m2
-    val panel: Double,       // m2
+    val kasa: Double,
+    val kayit: Double,
+    val kanat: Double,
+    val cam: Double,
+    val panel: Double,
     val kanatAdedi: Int,
-    val alan: Double         // m2 (dış ölçü)
+    val alan: Double
 )
 
 fun hesapla(k: Kalem): Hesap {
@@ -573,7 +623,6 @@ fun musterileriOku(s: String): List<Musteri> =
         }
     }
 
-/** Poz numaraları her müşteri için ayrı ayrı 1'den başlar. */
 fun pozNumarala(l: List<Kalem>): List<Kalem> {
     val sayac = HashMap<Long, Int>()
     return l.map { k ->
@@ -585,7 +634,6 @@ fun pozNumarala(l: List<Kalem>): List<Kalem> {
 
 class GocSonucu(val musteriler: List<Musteri>, val kalemler: List<Kalem>, val degisti: Boolean)
 
-/** Müşteri ayrımı olmayan eski kayıtları (musteriId = 0) tek bir müşteriye bağlar. */
 fun eskiVeriyiTasi(musteriler: List<Musteri>, kalemler: List<Kalem>, eskiAd: String, yeniId: Long): GocSonucu {
     val sahipsiz = kalemler.filter { k -> musteriler.none { it.id == k.musteriId } }
     if (sahipsiz.isEmpty()) return GocSonucu(musteriler, kalemler, false)
@@ -596,7 +644,7 @@ fun eskiVeriyiTasi(musteriler: List<Musteri>, kalemler: List<Kalem>, eskiAd: Str
 }
 
 // ===================================================================================
-// RENK PALETİ VE ÇİZİM (ekran, PDF ve JPG aynı çizim kodunu kullanır)
+// RENK PALETİ VE ÇİZİM
 // ===================================================================================
 
 class Palet(val ana: Color, val acik: Color, val koyu: Color, val cizgi: Color, val ahsap: Boolean)
@@ -724,8 +772,6 @@ private fun DrawScope.cizKulp(x: Float, y: Float, s: Float, lw: Float, yatay: Bo
     )
 }
 
-/** Açılım sembolü: kesik çizgilerin birleştiği ok ucu KOL tarafını gösterir, menteşe karşı taraftadır.
- *  Sol açılır: menteşe solda, ok sağa bakar, kol sağdadır. Vasistas: ok yukarı bakar, kol üsttedir. */
 private fun DrawScope.cizSembol(
     dolgu: Dolgu, l: Float, t: Float, r: Float, b: Float, lw: Float, solMentese: Boolean, s: Float
 ) {
@@ -777,11 +823,9 @@ fun DrawScope.cizPencere(k: Kalem, d: CizimDuzeni, sec: CizimSecenek) {
     val ic = k.icAlan()
     val liste = yapraklar(k.kok, ic)
 
-    // gölge ve kasa zemini
     drawRect(Color.Black.copy(alpha = 0.16f), Offset(l0 + lw * 2f, t0 + lw * 2.5f), Size(r0 - l0, b0 - t0))
     drawRect(pal.koyu, Offset(l0, t0), Size(r0 - l0, b0 - t0))
 
-    // gözler
     for (y in liste) {
         val l = px(y.r.x)
         val t = py(y.r.y)
@@ -819,7 +863,6 @@ fun DrawScope.cizPencere(k: Kalem, d: CizimDuzeni, sec: CizimSecenek) {
         }
     }
 
-    // orta kayıtlar
     for (kb in kayitlar(k.kok, ic)) {
         val l = px(kb.r.x)
         val t = py(kb.r.y)
@@ -831,10 +874,8 @@ fun DrawScope.cizPencere(k: Kalem, d: CizimDuzeni, sec: CizimSecenek) {
         drawRect(pal.cizgi, Offset(l, t), Size(r - l, b - t), style = Stroke(lw))
     }
 
-    // kasa
     profilRam(l0, t0, r0, b0, Olcu.KASA * s, pal, lw)
 
-    // seçili ve hedef göz vurgusu
     fun vurgula(id: Int?, renk: Color, dolu: Float) {
         if (id == null) return
         val y = liste.firstOrNull { it.id == id } ?: return
@@ -848,7 +889,6 @@ fun DrawScope.cizPencere(k: Kalem, d: CizimDuzeni, sec: CizimSecenek) {
     vurgula(sec.secili, Color(0xFF2563EB), 0.18f)
     vurgula(sec.hedef, Color(0xFFEA580C), 0.30f)
 
-    // yazılar
     if (sec.etiketler || sec.olculer) {
         val ts = (minOf(size.width, size.height) / 26f).coerceIn(11f, 40f)
         val nc = drawContext.canvas.nativeCanvas
@@ -875,7 +915,6 @@ fun DrawScope.cizPencere(k: Kalem, d: CizimDuzeni, sec: CizimSecenek) {
             kenarKalem.color = android.graphics.Color.rgb(37, 99, 235)
             kenarKalem.style = android.graphics.Paint.Style.STROKE
             kenarKalem.strokeWidth = maxOf(1f, lw * 0.8f)
-            // dokunarak değiştirilebilen ölçülerin arkasına açık mavi "düğme" zemini çizer
             fun hap(cx: Float, taban: Float, metin: String) {
                 if (!sec.duzenIsareti) return
                 val w = boya.measureText(metin)
@@ -993,7 +1032,7 @@ fun ondalik(v: Double): String = if (v == v.toLong().toDouble()) v.toLong().toSt
 fun String.sayi(varsayilan: Double): Double = this.replace(',', '.').toDoubleOrNull() ?: varsayilan
 
 // ===================================================================================
-// DEPO (telefona kaydeder)
+// DEPO
 // ===================================================================================
 
 class Depo(ctx: Context) {
@@ -1009,7 +1048,6 @@ class Depo(ctx: Context) {
     init {
         val m0 = musterileriOku(pref.getString("musteriler", "") ?: "")
         val k0 = kalemleriOku(pref.getString("kalemler", "") ?: "")
-        // Eski sürümde tek müşteri adı vardı; müşteri ayrımı olmayan kayıtlar o müşteriye bağlanır.
         val goc = eskiVeriyiTasi(m0, k0, pref.getString("musteri", "") ?: "", System.currentTimeMillis())
         musteriler = goc.musteriler
         kalemler = pozNumarala(goc.kalemler)
@@ -1476,7 +1514,7 @@ fun MusteriEkrani(depo: Depo, onAc: (Long) -> Unit) {
 }
 
 // ===================================================================================
-// KALEM LİSTESİ EKRANI (seçili müşterinin doğramaları)
+// KALEM LİSTESİ EKRANI
 // ===================================================================================
 
 @Composable
@@ -1614,7 +1652,7 @@ fun ListeEkrani(depo: Depo, musteri: Musteri, onGeri: () -> Unit, onAc: (Long) -
 }
 
 // ===================================================================================
-// ARAÇ DÜĞMESİ (dokun = seçili göze uygula, sürükle-bırak = bırakılan göze uygula)
+// ARAÇ DÜĞMESİ
 // ===================================================================================
 
 @Composable
@@ -1689,10 +1727,6 @@ fun EditorEkrani(
     var kokKoord by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var dialog by remember { mutableStateOf<String?>(null) }
 
-    // ÖNEMLİ: Tüm işlemler (dokunma, sürükle-bırak, ölçü, geri al) "kalemSon" üzerinden en güncel
-    // kalemi çağrı anında okur. Yerel fonksiyonların eski bir ekran karesinden kalan kopyası
-    // çağrılsa bile eski poz verisi kullanılmaz; böylece kayıt attıktan sonra kanat eklemek
-    // kaydı silmez ve doğru göze işler.
     val kalemSon = rememberUpdatedState(kalem)
 
     val ic = kalem.icAlan()
@@ -1735,9 +1769,21 @@ fun EditorEkrani(
     fun aracUygula(arac: Arac, id: Int) {
         val k = kalemSon.value
         when (arac) {
-            Arac.DIKEY, Arac.YATAY -> {
+            Arac.DIKEY -> {
+                val yeniKok = dikeyEsitBol(
+                    k.kok, k.icAlan(), id,
+                    enBuyukId(k.kok) + 1, Dolgu.SABIT
+                )
+                if (yeniKok == null) {
+                    toast("Bu göz bölünemeyecek kadar küçük.")
+                } else {
+                    uygula(k.copy(kok = yeniKok))
+                    secili = id
+                }
+            }
+            Arac.YATAY -> {
                 val yeniKok = bol(
-                    k.kok, k.icAlan(), id, arac == Arac.DIKEY,
+                    k.kok, k.icAlan(), id, false,
                     enBuyukId(k.kok) + 1, Dolgu.SABIT
                 )
                 if (yeniKok == null) {
@@ -1772,13 +1818,11 @@ fun EditorEkrani(
         val cw = boy.width.toFloat()
         val ch = boy.height.toFloat()
         val d = cizimDuzeni(cw, ch, k.gen, k.yuk, cizimKenar(cw, ch))
-        val mx = (p.x - d.ox) / d.olcek
-        val my = (p.y - d.oy) / d.olcek
-        if (mx < 0f || my < 0f || mx > k.gen || my > k.yuk) return null
+        val mx = ((p.x - d.ox) / d.olcek).coerceIn(0f, k.gen.toFloat() - 0.1f)
+        val my = ((p.y - d.oy) / d.olcek).coerceIn(0f, k.yuk.toFloat() - 0.1f)
         return yaprakBul(k.kok, k.icAlan(), mx, my)
     }
 
-    /** Çizimin üstündeki (genişlik) ya da solundaki (yükseklik) ölçü alanına dokunuldu mu? */
     fun olcuBul(p: Offset): String? {
         val k = kalemSon.value
         val boy = cizimKoord?.size ?: return null
@@ -1811,7 +1855,6 @@ fun EditorEkrani(
 
     Box(Modifier.fillMaxSize().onGloballyPositioned { kokKoord = it }) {
         Column(Modifier.fillMaxSize()) {
-            // üst çubuk: ortada "Poz Ekle"
             Row(
                 Modifier.fillMaxWidth().background(Color(0xFF1A365D)).padding(horizontal = 4.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -1840,7 +1883,6 @@ fun EditorEkrani(
                 Spacer(Modifier.width(4.dp))
             }
 
-            // adet ve renkler: hepsi yan yana, kaydırma yok
             Surface(color = Color(0xFFF8FAFC), modifier = Modifier.fillMaxWidth()) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 5.dp),
@@ -1857,7 +1899,6 @@ fun EditorEkrani(
                 }
             }
 
-            // araçlar
             Surface(shadowElevation = 4.dp, color = Color.White, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 5.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     araclar.chunked(5).forEach { satir ->
@@ -1895,7 +1936,6 @@ fun EditorEkrani(
                 }
             }
 
-            // seçili göz bilgisi
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -1916,16 +1956,20 @@ fun EditorEkrani(
                 }
             }
 
-            // çizim alanı
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 Canvas(
                     modifier = Modifier
                         .fillMaxSize()
                         .onGloballyPositioned { cizimKoord = it }
-                        .pointerInput(Unit) {
+                        .pointerInput(kalem.id, kalem.gen, kalem.yuk, kalem.kok) {
                             detectTapGestures { p ->
                                 val o = olcuBul(p)
-                                if (o != null) dialog = o else secili = gozBul(p)
+                                if (o != null) {
+                                    dialog = o
+                                } else {
+                                    val bulunan = gozBul(p)
+                                    if (bulunan != null) secili = bulunan
+                                }
                             }
                         }
                 ) {
@@ -1934,7 +1978,6 @@ fun EditorEkrani(
                 }
             }
 
-            // özet
             val h = hesapla(kalem)
             val bf = birimFiyat(h, kalem.renk, ayar)
             Surface(color = Color.White, shadowElevation = 6.dp, modifier = Modifier.fillMaxWidth()) {
@@ -1955,7 +1998,6 @@ fun EditorEkrani(
             }
         }
 
-        // sürüklenen aracın etiketi
         suruklenen?.let { a ->
             Box(
                 Modifier
@@ -1966,7 +2008,6 @@ fun EditorEkrani(
         }
     }
 
-    // ölçü pencereleri
     when (dialog) {
         "gen" -> SayiDialog(
             "Genişlik (mm)", kalem.gen,
@@ -2033,7 +2074,7 @@ fun EditorEkrani(
 }
 
 // ===================================================================================
-// RAPOR (PDF ve JPG) - kalem listesi
+// RAPOR (PDF ve JPG)
 // ===================================================================================
 
 private const val SAYFA_W = 595
@@ -2069,8 +2110,6 @@ private fun raporSayfalari(musteri: String, kalemler: List<Kalem>, ayar: Ayar): 
             kalin.typeface = android.graphics.Typeface.DEFAULT_BOLD
             val sag = AndroidPaint(metin)
             sag.textAlign = AndroidPaint.Align.RIGHT
-            val orta = AndroidPaint(metin)
-            orta.textAlign = AndroidPaint.Align.CENTER
             val cerceve = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG)
             cerceve.color = AndroidColor.rgb(203, 213, 225)
             cerceve.style = AndroidPaint.Style.STROKE
@@ -2177,7 +2216,6 @@ fun pdfOlustur(ctx: Context, musteri: String, kalemler: List<Kalem>, ayar: Ayar)
     }
 }
 
-/** Her rapor sayfasını bir JPG olarak galeriye kaydeder; kaydedilen sayfa sayısını döndürür. */
 fun jpgOlustur(ctx: Context, musteri: String, kalemler: List<Kalem>, ayar: Ayar): Int {
     var kaydedilen = 0
     try {
@@ -2211,6 +2249,6 @@ fun paylas(ctx: Context, uri: Uri, mime: String) {
         secici.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         ctx.startActivity(secici)
     } catch (e: Exception) {
-        // paylaşım uygulaması yoksa sessizce geç; dosya zaten kaydedildi
+        // paylaşım uygulaması yoksa sessizce geç
     }
 }
