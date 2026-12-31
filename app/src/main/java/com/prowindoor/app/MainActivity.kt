@@ -111,7 +111,7 @@ object Olcu {
 }
 
 enum class Sistem(val ad: String, val aciklama: String, val genVarsayilan: Int, val yukVarsayilan: Int) {
-    ACILIR("Açılır Sistem", "70'lik / 80'lik seri pencere ve balkon kapısı", 1400, 1200),
+    ACILIR("Açılır Sistem", "70'lik / 80'lik seri pencere ve kapı", 1400, 1200),
     SURME("Sürme Sistem", "2'li, 3'lü, 4'lü sürme pencere ve kapı", 2400, 2100)
 }
 
@@ -129,10 +129,12 @@ enum class Dolgu(val ad: String) {
     VASISTAS("Vasistas"),
     SOL_CIFT("Sol Çift Açılım"),
     SAG_CIFT("Sağ Çift Açılım"),
+    KAPI_SOL("Sol Kapı"),
+    KAPI_SAG("Sağ Kapı"),
     SURME2("2'li Sürme"),
     SURME3("3'lü Sürme"),
     SURME4("4'lü Sürme"),
-    PANEL("Lambri Panel")
+    PANEL("Panel")
 }
 
 fun Dolgu.surmeAdedi(): Int = when (this) {
@@ -142,9 +144,11 @@ fun Dolgu.surmeAdedi(): Int = when (this) {
     else -> 0
 }
 
+fun Dolgu.kapiMi(): Boolean = this == Dolgu.KAPI_SOL || this == Dolgu.KAPI_SAG
+
 fun Dolgu.menteseSolda(solMentese: Boolean): Boolean? = when (this) {
-    Dolgu.SOL_ACILIR, Dolgu.SOL_CIFT -> solMentese
-    Dolgu.SAG_ACILIR, Dolgu.SAG_CIFT -> !solMentese
+    Dolgu.SOL_ACILIR, Dolgu.SOL_CIFT, Dolgu.KAPI_SOL -> solMentese
+    Dolgu.SAG_ACILIR, Dolgu.SAG_CIFT, Dolgu.KAPI_SAG -> !solMentese
     else -> null
 }
 
@@ -277,10 +281,6 @@ private fun dikeyEsitZincirKur(yapraklar: List<Leaf>, toplamGen: Int): Node? {
     return kur(0)
 }
 
-/**
- * Poz boşken veya dikey şeritteyken yeni dikey kayıt N+1 eşit parçaya böler.
- * Yatay kayıtlı şeritlerde ilgili şeridi eşit (N+1) bölmeye çalışır, olmazsa standart bol'a düşer.
- */
 fun dikeyEsitBol(kok: Node, ic: MmRect, hedefId: Int, yeniId: Int, bos: Dolgu): Node? {
     val kokZincir = sadeceDikeyZincir(kok)
     if (kokZincir != null && icerir(kok, hedefId)) {
@@ -746,8 +746,8 @@ private fun DrawScope.cizKanat(l: Float, t: Float, r: Float, b: Float, pal: Pale
 }
 
 private fun DrawScope.cizKulp(x: Float, y: Float, s: Float, lw: Float, yatay: Boolean) {
-    val uzun = maxOf(8f, 110f * s)
-    val kisa = maxOf(2.5f, 22f * s)
+    val uzun = maxOf(12f, 130f * s)
+    val kisa = maxOf(4f, 28f * s)
     val kw = if (yatay) uzun else kisa
     val kh = if (yatay) kisa else uzun
     val yaricap = minOf(kw, kh) / 2f
@@ -768,7 +768,7 @@ private fun DrawScope.cizKulp(x: Float, y: Float, s: Float, lw: Float, yatay: Bo
         topLeft = Offset(x - kw / 2f, y - kh / 2f),
         size = Size(kw, kh),
         cornerRadius = CornerRadius(yaricap, yaricap),
-        style = Stroke(maxOf(1f, lw * 0.6f))
+        style = Stroke(maxOf(1.2f, lw * 0.7f))
     )
 }
 
@@ -786,7 +786,12 @@ private fun DrawScope.cizSembol(
         val kolX = if (solda) r else l
         drawLine(renk, Offset(menteseX, t), Offset(kolX, cy), lw, pathEffect = dash)
         drawLine(renk, Offset(menteseX, b), Offset(kolX, cy), lw, pathEffect = dash)
-        cizKulp(if (solda) r - yarim else l + yarim, cy, s, lw, false)
+        if (dolgu.kapiMi()) {
+            val kulpX = if (solda) r - yarim * 1.4f else l + yarim * 1.4f
+            cizKulp(kulpX, cy, s * 1.15f, lw * 1.1f, true)
+        } else {
+            cizKulp(if (solda) r - yarim else l + yarim, cy, s, lw, false)
+        }
     }
     if (dolgu.vasistasli()) {
         drawLine(renk, Offset(l, b), Offset(cx, t), lw, pathEffect = dash)
@@ -952,6 +957,8 @@ enum class Arac(val ad: String, val kisa: String, val dolgu: Dolgu?) {
     DIKEY("Dikey Kayıt", "Dikey", null),
     YATAY("Yatay Kayıt", "Yatay", null),
     SIL("Kayıt Sil", "Kayıt Sil", null),
+    KAPI_SOL("Sol Kapı", "Sol Kapı", Dolgu.KAPI_SOL),
+    KAPI_SAG("Sağ Kapı", "Sağ Kapı", Dolgu.KAPI_SAG),
     SABIT("Sabit Cam", "Sabit", Dolgu.SABIT),
     SOL("Sol Açılır", "Sol", Dolgu.SOL_ACILIR),
     SAG("Sağ Açılır", "Sağ", Dolgu.SAG_ACILIR),
@@ -961,7 +968,7 @@ enum class Arac(val ad: String, val kisa: String, val dolgu: Dolgu?) {
     SURME2("2'li Sürme", "2'li", Dolgu.SURME2),
     SURME3("3'lü Sürme", "3'lü", Dolgu.SURME3),
     SURME4("4'lü Sürme", "4'lü", Dolgu.SURME4),
-    PANEL("Lambri Panel", "Lambri", Dolgu.PANEL)
+    PANEL("Panel", "Panel", Dolgu.PANEL)
 }
 
 @Composable
@@ -1362,7 +1369,7 @@ fun AyarDialog(ayar: Ayar, onKaydet: (Ayar) -> Unit, onIptal: () -> Unit) {
                 Text("Aşağıdaki fiyatlar örnek değerlerdir. Kendi birim fiyatlarınızı girin.", fontSize = 11.sp, color = Color(0xFF475569))
                 SayiAlani("Profil (₺ / metre)", profil) { profil = it }
                 SayiAlani("Cam (₺ / m²)", cam) { cam = it }
-                SayiAlani("Lambri panel (₺ / m²)", panel) { panel = it }
+                SayiAlani("Panel (₺ / m²)", panel) { panel = it }
                 SayiAlani("Aksesuar (₺ / hareketli kanat)", aksesuar) { aksesuar = it }
                 SayiAlani("Beyaz dışı renk farkı (% profil)", renkFarki) { renkFarki = it }
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1848,9 +1855,9 @@ fun EditorEkrani(
     }
 
     val araclar = if (kalem.sistem == Sistem.SURME) {
-        listOf(Arac.DIKEY, Arac.YATAY, Arac.SIL, Arac.SABIT, Arac.SURME2, Arac.SURME3, Arac.SURME4, Arac.PANEL)
+        listOf(Arac.DIKEY, Arac.YATAY, Arac.SIL, Arac.KAPI_SOL, Arac.KAPI_SAG, Arac.SABIT, Arac.SURME2, Arac.SURME3, Arac.SURME4, Arac.PANEL)
     } else {
-        listOf(Arac.DIKEY, Arac.YATAY, Arac.SIL, Arac.SABIT, Arac.SOL, Arac.SAG, Arac.VASISTAS, Arac.SOL_CIFT, Arac.SAG_CIFT, Arac.PANEL)
+        listOf(Arac.DIKEY, Arac.YATAY, Arac.SIL, Arac.KAPI_SOL, Arac.KAPI_SAG, Arac.SABIT, Arac.SOL, Arac.SAG, Arac.VASISTAS, Arac.SOL_CIFT, Arac.SAG_CIFT, Arac.PANEL)
     }
 
     Box(Modifier.fillMaxSize().onGloballyPositioned { kokKoord = it }) {
@@ -1956,6 +1963,31 @@ fun EditorEkrani(
                 }
             }
 
+            if (seciliKutu != null && seciliKutu.dolgu.kapiMi()) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SecimChip("+ Yatay Kayıt", false) { aracUygula(Arac.YATAY, seciliKutu.id) }
+                    SecimChip("Cam", seciliKutu.dolgu == Dolgu.SABIT) {
+                        uygula(kalemSon.value.copy(kok = dolguAta(kalemSon.value.kok, seciliKutu.id, Dolgu.SABIT)))
+                    }
+                    SecimChip("Panel", seciliKutu.dolgu == Dolgu.PANEL) {
+                        uygula(kalemSon.value.copy(kok = dolguAta(kalemSon.value.kok, seciliKutu.id, Dolgu.PANEL)))
+                    }
+                    SecimChip("Sol Kapı", seciliKutu.dolgu == Dolgu.KAPI_SOL) {
+                        uygula(kalemSon.value.copy(kok = dolguAta(kalemSon.value.kok, seciliKutu.id, Dolgu.KAPI_SOL)))
+                    }
+                    SecimChip("Sağ Kapı", seciliKutu.dolgu == Dolgu.KAPI_SAG) {
+                        uygula(kalemSon.value.copy(kok = dolguAta(kalemSon.value.kok, seciliKutu.id, Dolgu.KAPI_SAG)))
+                    }
+                }
+            }
+
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 Canvas(
                     modifier = Modifier
@@ -1987,7 +2019,7 @@ fun EditorEkrani(
                         fontSize = 11.sp, color = Color(0xFF334155)
                     )
                     Text(
-                        "Cam " + fmt(h.cam) + " m² • Hareketli kanat " + h.kanatAdedi + " adet • Alan " + fmt(h.alan) + " m²",
+                        "Cam " + fmt(h.cam) + " m² • Panel " + fmt(h.panel) + " m² • Hareketli kanat " + h.kanatAdedi + " adet",
                         fontSize = 11.sp, color = Color(0xFF334155)
                     )
                     Text(
