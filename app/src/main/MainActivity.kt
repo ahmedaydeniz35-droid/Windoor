@@ -27,6 +27,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -71,13 +72,15 @@ enum class SistemTuru(val baslik: String, val aciklama: String) {
 enum class AracTuru(val ad: String, val kisa: String) {
     DIKEY_KAYIT("Dikey Kayıt", "| Kayıt"),
     YATAY_KAYIT("Yatay Kayıt", "— Kayıt"),
+    KAPI_SOL("Kapı (Sol Kol)", "🚪 Sol Kapı"),
+    KAPI_SAG("Kapı (Sağ Kol)", "🚪 Sağ Kapı"),
     SOL_KANAT("Sol Kanat", "◁ Sol"),
     SAG_KANAT("Sağ Kanat", "▷ Sağ"),
     CIFT_ACILIM("Çift Açılım", "◁△ Çift"),
     VASISTAS("Vasistas", "△ Vasistas"),
     SURME_KANAT("Sürme Kanat", "⇄ Sürme"),
     SABIT_CAM("Sabit Cam", "□ Cam"),
-    LAMBRI("Lambri Panel", "▤ Lambri"),
+    PANEL("Panel", "▤ Panel"),
     TEMIZLE("Gözü Sıfırla", "✕ Sil")
 }
 
@@ -88,14 +91,22 @@ enum class DolguTuru {
     CIFT_ACILIM,
     VASISTAS,
     SURME_KANAT,
-    LAMBRI
+    PANEL,
+    KAPI_SOL,
+    KAPI_SAG
 }
+
+data class KapiBolme(
+    val yukseklikMm: Int,
+    val dolgu: DolguTuru // SABIT_CAM veya PANEL
+)
 
 data class DogramaHucre(
     val id: Int,
     val satir: Int,
     val sutun: Int,
-    val dolgu: DolguTuru = DolguTuru.SABIT_CAM
+    val dolgu: DolguTuru = DolguTuru.SABIT_CAM,
+    val kapiBolmeleri: List<KapiBolme> = emptyList()
 )
 
 class MainActivity : ComponentActivity() {
@@ -334,6 +345,18 @@ fun IlkOlcuEkrani(
     }
 }
 
+private fun kapiMi(dolgu: DolguTuru): Boolean =
+    dolgu == DolguTuru.KAPI_SOL || dolgu == DolguTuru.KAPI_SAG
+
+private fun varsayilanKapiBolmeleri(yukseklikMm: Int): List<KapiBolme> {
+    val ust = (yukseklikMm * 0.65f).roundToInt().coerceAtLeast(150)
+    val alt = (yukseklikMm - ust).coerceAtLeast(150)
+    return listOf(
+        KapiBolme(yukseklikMm = ust, dolgu = DolguTuru.SABIT_CAM),
+        KapiBolme(yukseklikMm = alt, dolgu = DolguTuru.PANEL)
+    )
+}
+
 @Composable
 fun DogramaCizimEkrani(
     musteriAdi: String,
@@ -358,6 +381,9 @@ fun DogramaCizimEkrani(
         )
     }
 
+    var seciliHucreId by remember { mutableStateOf<Int?>(0) }
+    var kayitYukseklikText by remember { mutableStateOf("1400") }
+
     var suruklenenArac by remember { mutableStateOf<AracTuru?>(null) }
     var suruklemeKonumu by remember { mutableStateOf(Offset.Zero) }
     var canvasBounds by remember { mutableStateOf(Rect.Zero) }
@@ -376,12 +402,19 @@ fun DogramaCizimEkrani(
         for (r in yeniSatirlar.indices) {
             for (c in yeniSutunlar.indices) {
                 val eski = eskiMap["${r}_${c}"]
+                val yeniDolgu = eski?.dolgu ?: DolguTuru.SABIT_CAM
+                val yeniBolmeler = if (kapiMi(yeniDolgu)) {
+                    if (eski?.kapiBolmeleri?.isNotEmpty() == true) eski.kapiBolmeleri
+                    else varsayilanKapiBolmeleri(yeniSatirlar[r])
+                } else emptyList()
+
                 liste.add(
                     DogramaHucre(
                         id = sayac++,
                         satir = r,
                         sutun = c,
-                        dolgu = eski?.dolgu ?: DolguTuru.SABIT_CAM
+                        dolgu = yeniDolgu,
+                        kapiBolmeleri = yeniBolmeler
                     )
                 )
             }
@@ -389,6 +422,7 @@ fun DogramaCizimEkrani(
         sutunGenislikleri = yeniSutunlar
         satirYukseklikleri = yeniSatirlar
         hucreler = liste
+        seciliHucreId = liste.firstOrNull()?.id
     }
 
     fun birakmaIsleminiUygula(arac: AracTuru, birakmaNoktasi: Offset) {
@@ -452,17 +486,29 @@ fun DogramaCizimEkrani(
             }
             else -> {
                 val yeniDolgu = when (arac) {
+                    AracTuru.KAPI_SOL -> DolguTuru.KAPI_SOL
+                    AracTuru.KAPI_SAG -> DolguTuru.KAPI_SAG
                     AracTuru.SOL_KANAT -> DolguTuru.SOL_KANAT
                     AracTuru.SAG_KANAT -> DolguTuru.SAG_KANAT
                     AracTuru.CIFT_ACILIM -> DolguTuru.CIFT_ACILIM
                     AracTuru.VASISTAS -> DolguTuru.VASISTAS
                     AracTuru.SURME_KANAT -> DolguTuru.SURME_KANAT
-                    AracTuru.LAMBRI -> DolguTuru.LAMBRI
+                    AracTuru.PANEL -> DolguTuru.PANEL
                     AracTuru.SABIT_CAM, AracTuru.TEMIZLE -> DolguTuru.SABIT_CAM
                     else -> DolguTuru.SABIT_CAM
                 }
+                val satYuk = satirYukseklikleri.getOrElse(hedefSatir) { toplamYuk }
                 hucreler = hucreler.map {
-                    if (it.satir == hedefSatir && it.sutun == hedefSutun) it.copy(dolgu = yeniDolgu) else it
+                    if (it.satir == hedefSatir && it.sutun == hedefSutun) {
+                        seciliHucreId = it.id
+                        it.copy(
+                            dolgu = yeniDolgu,
+                            kapiBolmeleri = if (kapiMi(yeniDolgu)) {
+                                if (it.kapiBolmeleri.isNotEmpty()) it.kapiBolmeleri
+                                else varsayilanKapiBolmeleri(satYuk)
+                            } else emptyList()
+                        )
+                    } else it
                 }
             }
         }
@@ -473,25 +519,31 @@ fun DogramaCizimEkrani(
             listOf(
                 AracTuru.DIKEY_KAYIT,
                 AracTuru.YATAY_KAYIT,
+                AracTuru.KAPI_SOL,
+                AracTuru.KAPI_SAG,
                 AracTuru.SURME_KANAT,
                 AracTuru.SABIT_CAM,
-                AracTuru.LAMBRI,
+                AracTuru.PANEL,
                 AracTuru.TEMIZLE
             )
         } else {
             listOf(
                 AracTuru.DIKEY_KAYIT,
                 AracTuru.YATAY_KAYIT,
+                AracTuru.KAPI_SOL,
+                AracTuru.KAPI_SAG,
                 AracTuru.SOL_KANAT,
                 AracTuru.SAG_KANAT,
                 AracTuru.CIFT_ACILIM,
                 AracTuru.VASISTAS,
                 AracTuru.SABIT_CAM,
-                AracTuru.LAMBRI,
+                AracTuru.PANEL,
                 AracTuru.TEMIZLE
             )
         }
     }
+
+    val seciliHucre = hucreler.find { it.id == seciliHucreId }
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -530,7 +582,7 @@ fun DogramaCizimEkrani(
             ) {
                 Column(modifier = Modifier.padding(vertical = 8.dp)) {
                     Text(
-                        text = "Kayıt veya kanat türlerini basılı tutup doğramaya sürükleyin:",
+                        text = "Kayıt, kapı veya kanat türlerini basılı tutup doğramaya sürükleyin:",
                         fontSize = 11.sp,
                         color = Color.Gray,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
@@ -680,6 +732,12 @@ fun DogramaCizimEkrani(
                                 .onGloballyPositioned { coords ->
                                     canvasBounds = coords.boundsInRoot()
                                 }
+                                .clickable {
+                                    val firstDoor = hucreler.firstOrNull { kapiMi(it.dolgu) }
+                                    if (firstDoor != null) {
+                                        seciliHucreId = firstDoor.id
+                                    }
+                                }
                         ) {
                             val kasaKalinlik = 18.dp.toPx()
                             val kayitKalinlik = 12.dp.toPx()
@@ -717,7 +775,10 @@ fun DogramaCizimEkrani(
                                         ust = mevcutY,
                                         gen = hucreGen,
                                         yuk = hucreYuk,
-                                        dolgu = hucre?.dolgu ?: DolguTuru.SABIT_CAM
+                                        dolgu = hucre?.dolgu ?: DolguTuru.SABIT_CAM,
+                                        kapiBolmeleri = hucre?.kapiBolmeleri ?: emptyList(),
+                                        satirYukseklikMm = satirYukseklikleri[r],
+                                        secili = hucre?.id == seciliHucreId
                                     )
 
                                     if (c < sutunGenislikleri.lastIndex) {
@@ -754,6 +815,99 @@ fun DogramaCizimEkrani(
                                 }
 
                                 mevcutY += hucreYuk
+                            }
+                        }
+                    }
+                }
+
+                // Seçili kapı için yatay kayıt ve alt/üst Cam-Panel paneli
+                if (seciliHucre != null && kapiMi(seciliHucre.dolgu)) {
+                    val bolmeler = seciliHucre.kapiBolmeleri.ifEmpty {
+                        varsayilanKapiBolmeleri(satirYukseklikleri.getOrElse(seciliHucre.satir) { toplamYuk })
+                    }
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Kapı Kayıt & Dolgu (${if (seciliHucre.dolgu == DolguTuru.KAPI_SOL) "Sol Kol" else "Sağ Kol"})",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    OutlinedTextField(
+                                        value = kayitYukseklikText,
+                                        onValueChange = { kayitYukseklikText = it.filter { ch -> ch.isDigit() } },
+                                        label = { Text("Yük (mm)") },
+                                        singleLine = true,
+                                        modifier = Modifier.width(100.dp)
+                                    )
+                                    Button(onClick = {
+                                        val kayitY = (kayitYukseklikText.toIntOrNull() ?: 1400).coerceAtLeast(150)
+                                        val mevcut = bolmeler.toMutableList()
+                                        val son = mevcut.lastOrNull()
+                                        if (son != null && son.yukseklikMm > kayitY + 150) {
+                                            mevcut[mevcut.lastIndex] = son.copy(yukseklikMm = kayitY)
+                                            mevcut.add(KapiBolme(yukseklikMm = son.yukseklikMm - kayitY, dolgu = DolguTuru.PANEL))
+                                        } else {
+                                            val yari = (bolmeler.sumOf { it.yukseklikMm } / 2).coerceAtLeast(150)
+                                            mevcut.clear()
+                                            mevcut.add(KapiBolme(yukseklikMm = yari, dolgu = DolguTuru.SABIT_CAM))
+                                            mevcut.add(KapiBolme(yukseklikMm = yari, dolgu = DolguTuru.PANEL))
+                                        }
+                                        hucreler = hucreler.map {
+                                            if (it.id == seciliHucre.id) it.copy(kapiBolmeleri = mevcut) else it
+                                        }
+                                    }) { Text("+ Kayıt") }
+                                }
+                            }
+
+                            bolmeler.forEachIndexed { idx, bolme ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("${idx + 1}. Bölme (${bolme.yukseklikMm} mm)", fontSize = 12.sp)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        FilterChip(
+                                            selected = bolme.dolgu == DolguTuru.SABIT_CAM,
+                                            onClick = {
+                                                val updated = bolmeler.mapIndexed { i, b ->
+                                                    if (i == idx) b.copy(dolgu = DolguTuru.SABIT_CAM) else b
+                                                }
+                                                hucreler = hucreler.map {
+                                                    if (it.id == seciliHucre.id) it.copy(kapiBolmeleri = updated) else it
+                                                }
+                                            },
+                                            label = { Text("Cam") }
+                                        )
+                                        FilterChip(
+                                            selected = bolme.dolgu == DolguTuru.PANEL,
+                                            onClick = {
+                                                val updated = bolmeler.mapIndexed { i, b ->
+                                                    if (i == idx) b.copy(dolgu = DolguTuru.PANEL) else b
+                                                }
+                                                hucreler = hucreler.map {
+                                                    if (it.id == seciliHucre.id) it.copy(kapiBolmeleri = updated) else it
+                                                }
+                                            },
+                                            label = { Text("Panel") }
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -875,7 +1029,10 @@ private fun DrawScope.cizHucre(
     ust: Float,
     gen: Float,
     yuk: Float,
-    dolgu: DolguTuru
+    dolgu: DolguTuru,
+    kapiBolmeleri: List<KapiBolme>,
+    satirYukseklikMm: Int,
+    secili: Boolean
 ) {
     val icBosluk = 4.dp.toPx()
     val s = sol + icBosluk
@@ -883,36 +1040,38 @@ private fun DrawScope.cizHucre(
     val g = (gen - icBosluk * 2).coerceAtLeast(4f)
     val y = (yuk - icBosluk * 2).coerceAtLeast(4f)
 
-    if (dolgu == DolguTuru.LAMBRI) {
-        drawRect(
-            color = Color(0xFFF7FAFC),
-            topLeft = Offset(s, u),
-            size = Size(g, y)
-        )
-        val cizgiAraligi = 10.dp.toPx()
-        var lx = s + cizgiAraligi
-        while (lx < s + g) {
-            drawLine(
-                color = Color(0xFFCBD5E0),
-                start = Offset(lx, u),
-                end = Offset(lx, u + y),
-                strokeWidth = 1.dp.toPx()
-            )
-            lx += cizgiAraligi
+    if (kapiMi(dolgu)) {
+        val bolmeler = kapiBolmeleri.ifEmpty { varsayilanKapiBolmeleri(satirYukseklikMm) }
+        val toplamMm = bolmeler.sumOf { it.yukseklikMm }.coerceAtLeast(1).toFloat()
+        var cy = u
+        bolmeler.forEachIndexed { idx, bolme ->
+            val bh = y * (bolme.yukseklikMm / toplamMm)
+            cizDolguAlani(s, cy, g, bh, bolme.dolgu)
+            if (idx < bolmeler.lastIndex) {
+                val kayitH = 6.dp.toPx()
+                drawRect(
+                    color = Color.White,
+                    topLeft = Offset(s, cy + bh - kayitH / 2f),
+                    size = Size(g, kayitH)
+                )
+                drawRect(
+                    color = Color(0xFF2D3748),
+                    topLeft = Offset(s, cy + bh - kayitH / 2f),
+                    size = Size(g, kayitH),
+                    style = Stroke(width = 1.4.dp.toPx())
+                )
+            }
+            cy += bh
         }
     } else {
-        drawRect(
-            color = Color(0xFFD6EEF8),
-            topLeft = Offset(s, u),
-            size = Size(g, y)
-        )
+        cizDolguAlani(s, u, g, y, dolgu)
     }
 
     drawRect(
-        color = Color(0xFF4A5568),
+        color = if (secili) Color(0xFF2B6CB0) else Color(0xFF4A5568),
         topLeft = Offset(s, u),
         size = Size(g, y),
-        style = Stroke(width = 1.5.dp.toPx())
+        style = Stroke(width = if (secili) 2.5.dp.toPx() else 1.5.dp.toPx())
     )
 
     val kanatMi = dolgu in listOf(
@@ -920,7 +1079,9 @@ private fun DrawScope.cizHucre(
         DolguTuru.SAG_KANAT,
         DolguTuru.CIFT_ACILIM,
         DolguTuru.VASISTAS,
-        DolguTuru.SURME_KANAT
+        DolguTuru.SURME_KANAT,
+        DolguTuru.KAPI_SOL,
+        DolguTuru.KAPI_SAG
     )
     if (kanatMi) {
         val kPay = 7.dp.toPx()
@@ -945,6 +1106,22 @@ private fun DrawScope.cizHucre(
     val kalinlik = 1.8.dp.toPx()
 
     when (dolgu) {
+        DolguTuru.KAPI_SOL -> {
+            drawLine(cizgiRengi, Offset(s, u), Offset(s + g, u + y / 2f), kalinlik, pathEffect = kesikli)
+            drawLine(cizgiRengi, Offset(s, u + y), Offset(s + g, u + y / 2f), kalinlik, pathEffect = kesikli)
+            // Yatay kapı kolu (sağ kenarda)
+            val kolX = s + g - 28.dp.toPx()
+            val kolY = u + y * 0.52f
+            drawRoundRect(cizgiRengi, Offset(kolX, kolY - 3.dp.toPx()), Size(22.dp.toPx(), 6.dp.toPx()))
+        }
+        DolguTuru.KAPI_SAG -> {
+            drawLine(cizgiRengi, Offset(s + g, u), Offset(s, u + y / 2f), kalinlik, pathEffect = kesikli)
+            drawLine(cizgiRengi, Offset(s + g, u + y), Offset(s, u + y / 2f), kalinlik, pathEffect = kesikli)
+            // Yatay kapı kolu (sol kenarda)
+            val kolX = s + 6.dp.toPx()
+            val kolY = u + y * 0.52f
+            drawRoundRect(cizgiRengi, Offset(kolX, kolY - 3.dp.toPx()), Size(22.dp.toPx(), 6.dp.toPx()))
+        }
         DolguTuru.SOL_KANAT -> {
             drawLine(cizgiRengi, Offset(s, u), Offset(s + g, u + y / 2f), kalinlik, pathEffect = kesikli)
             drawLine(cizgiRengi, Offset(s, u + y), Offset(s + g, u + y / 2f), kalinlik, pathEffect = kesikli)
@@ -993,6 +1170,37 @@ private fun DrawScope.cizHucre(
                 2.dp.toPx()
             )
         }
-        DolguTuru.LAMBRI -> Unit
+        DolguTuru.PANEL -> Unit
+    }
+}
+
+private fun DrawScope.cizDolguAlani(
+    s: Float,
+    u: Float,
+    g: Float,
+    y: Float,
+    dolgu: DolguTuru
+) {
+    if (dolgu == DolguTuru.PANEL) {
+        drawRect(
+            color = Color(0xFFE2E8F0),
+            topLeft = Offset(s, u),
+            size = Size(g, y)
+        )
+        val icPad = 8.dp.toPx()
+        if (g > icPad * 2 && y > icPad * 2) {
+            drawRect(
+                color = Color(0xFF94A3B8),
+                topLeft = Offset(s + icPad, u + icPad),
+                size = Size(g - icPad * 2, y - icPad * 2),
+                style = Stroke(width = 1.4.dp.toPx())
+            )
+        }
+    } else {
+        drawRect(
+            color = Color(0xFFD6EEF8),
+            topLeft = Offset(s, u),
+            size = Size(g, y)
+        )
     }
 }
