@@ -930,32 +930,43 @@ fun DrawScope.cizPencere(k: Kalem, d: CizimDuzeni, sec: CizimSecenek) {
                 }
             }
             y.dolgu.kapiMi() && y.leaf.kapiKayitli -> {
+                val kal = Olcu.KANAT * s
                 val kayitKalin = maxOf(6f, Olcu.KAYIT * s * 0.55f)
                 val kayitY = t + (b - t) * y.leaf.kapiKayitOrani
+                val icSol = (l + kal).coerceAtMost(r)
+                val icSag = (r - kal).coerceAtLeast(icSol)
 
-                // Tek parça kapı kanadı (toplam boy değişmez)
+                // 1) Tek parça kapı kanadı (dikey profiller bozulmadan bütün)
                 cizKanat(l, t, r, b, pal, lw, s)
 
-                // Alt kısım: düz panel veya cam
+                // 2) Alt kısım: sadece dikey profillerin iç aralığında
                 val altUst = kayitY + kayitKalin / 2f
-                if (b > altUst + 2f) {
+                val altAlt = (b - kal).coerceAtLeast(altUst)
+                if (icSag - icSol > 2f && altAlt - altUst > 2f) {
                     if (y.leaf.kapiAltDolgu == Dolgu.PANEL) {
-                        cizPanel(l, altUst, r, b, pal, lw)
+                        cizPanel(icSol, altUst, icSag, altAlt, pal, lw)
                     } else {
-                        cizCam(l, altUst, r, b, lw, pal.cizgi)
+                        cizCam(icSol, altUst, icSag, altAlt, lw, pal.cizgi)
                     }
                 }
 
-                // Yatay kayıt profili en üstte
-                val renkler = listOf(pal.acik, pal.ana, pal.koyu)
-                drawRect(
-                    Brush.verticalGradient(renkler, kayitY - kayitKalin / 2f, kayitY + kayitKalin / 2f),
-                    Offset(l, kayitY - kayitKalin / 2f),
-                    Size(r - l, kayitKalin)
-                )
-                drawRect(pal.cizgi, Offset(l, kayitY - kayitKalin / 2f), Size(r - l, kayitKalin), style = Stroke(lw))
+                // 3) Yatay kayıt: iki dikey profilin arasına geçmeli
+                if (icSag - icSol > 2f) {
+                    val renkler = listOf(pal.acik, pal.ana, pal.koyu)
+                    drawRect(
+                        Brush.verticalGradient(renkler, kayitY - kayitKalin / 2f, kayitY + kayitKalin / 2f),
+                        Offset(icSol, kayitY - kayitKalin / 2f),
+                        Size(icSag - icSol, kayitKalin)
+                    )
+                    drawRect(
+                        pal.cizgi,
+                        Offset(icSol, kayitY - kayitKalin / 2f),
+                        Size(icSag - icSol, kayitKalin),
+                        style = Stroke(lw)
+                    )
+                }
 
-                // Tek kanat açılım sembolü + yatay kulp
+                // 4) Kapı açılım sembolü (bütün kanat üzerinde)
                 cizSembol(y.dolgu, l, t, r, b, lw, sec.solMentese, s)
             }
             else -> {
