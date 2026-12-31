@@ -165,7 +165,7 @@ data class Leaf(
     val id: Int,
     val dolgu: Dolgu,
     val kapiKayitli: Boolean = false,
-    val kapiKayitOrani: Float = 0.72f, // 0..1 arası kayıt yüksekliği oranı (kapı boyu korunur)
+    val kapiKayitOrani: Float = 0.72f,
     val kapiAltDolgu: Dolgu = Dolgu.PANEL
 ) : Node()
 
@@ -245,7 +245,6 @@ fun bol(n: Node, r: MmRect, id: Int, dikey: Boolean, yeniId: Int, bos: Dolgu): N
         if (n.id != id) {
             null
         } else if (!dikey && n.dolgu.kapiMi()) {
-            // Kapı boyu korunur: kapıyı ikiye bölmek yerine kayıtlı kapı olarak işaretle
             n.copy(
                 kapiKayitli = true,
                 kapiKayitOrani = if (n.kapiKayitli) n.kapiKayitOrani else 0.72f,
@@ -524,7 +523,7 @@ fun hesapla(k: Kalem): Hesap {
             else -> {
                 kanat += 2.0 * (w + h) / 1000.0
                 adet += 1
-                if (y.leaf.kapiMi() && y.leaf.kapiKayitli) {
+                if (y.dolgu.kapiMi() && y.leaf.kapiKayitli) {
                     kayit += w / 1000.0
                     val altH = h * (1.0 - y.leaf.kapiKayitOrani)
                     val ustH = h - altH
@@ -799,7 +798,6 @@ private fun DrawScope.cizPanel(l: Float, t: Float, r: Float, b: Float, pal: Pale
     val w = r - l
     val h = b - t
     if (w <= 1f || h <= 1f) return
-    // Düz doğrama renginde panel tabakası (lambri çizgisi yok)
     drawRect(pal.ana, Offset(l, t), Size(w, h))
     val ic = maxOf(2f, lw * 1.4f)
     if (w > ic * 2f && h > ic * 2f) {
@@ -932,7 +930,6 @@ fun DrawScope.cizPencere(k: Kalem, d: CizimDuzeni, sec: CizimSecenek) {
                 }
             }
             y.dolgu.kapiMi() && y.leaf.kapiKayitli -> {
-                // Kapı boyu korunur: üst kısım kapı/cam, alt kısım sabit kayıt altı dolgu
                 val kayitY = t + (b - t) * y.leaf.kapiKayitOrani
                 val kayitKalin = maxOf(6f, Olcu.KAYIT * s * 0.55f)
                 cizKanat(l, t, r, kayitY - kayitKalin / 2f, pal, lw, s)
@@ -990,11 +987,11 @@ fun DrawScope.cizPencere(k: Kalem, d: CizimDuzeni, sec: CizimSecenek) {
     if (sec.etiketler || sec.olculer) {
         val ts = (minOf(size.width, size.height) / 26f).coerceIn(11f, 40f)
         val nc = drawContext.canvas.nativeCanvas
-        val boya = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-        boya.textAlign = android.graphics.Paint.Align.CENTER
+        val boya = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG)
+        boya.textAlign = AndroidPaint.Align.CENTER
         if (sec.etiketler) {
             boya.textSize = ts * 0.8f
-            boya.color = android.graphics.Color.rgb(15, 23, 42)
+            boya.color = AndroidColor.rgb(15, 23, 42)
             for (y in liste) {
                 val cw = y.r.w * s
                 val ch = y.r.h * s
@@ -1005,13 +1002,13 @@ fun DrawScope.cizPencere(k: Kalem, d: CizimDuzeni, sec: CizimSecenek) {
         }
         if (sec.olculer) {
             boya.textSize = ts
-            boya.color = android.graphics.Color.rgb(30, 58, 138)
+            boya.color = AndroidColor.rgb(30, 58, 138)
             val cr = Color(0xFF1E3A8A)
-            val dolgu = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-            dolgu.color = android.graphics.Color.rgb(219, 234, 254)
-            val kenarKalem = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-            kenarKalem.color = android.graphics.Color.rgb(37, 99, 235)
-            kenarKalem.style = android.graphics.Paint.Style.STROKE
+            val dolgu = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG)
+            dolgu.color = AndroidColor.rgb(219, 234, 254)
+            val kenarKalem = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG)
+            kenarKalem.color = AndroidColor.rgb(37, 99, 235)
+            kenarKalem.style = AndroidPaint.Style.STROKE
             kenarKalem.strokeWidth = maxOf(1f, lw * 0.8f)
             fun hap(cx: Float, taban: Float, metin: String) {
                 if (!sec.duzenIsareti) return
@@ -1684,8 +1681,8 @@ fun ListeEkrani(depo: Depo, musteri: Musteri, onGeri: () -> Unit, onAc: (Long) -
                     musteri.ad + " toplamı: " + para(genelToplam) + " ₺  (" + kalemler.size + " kalem)",
                     fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { yeniDialog = true }, modifier = Modifier.weight(1.4f)) { Text("＋ Yeni kalem") }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Button(onClick = { yeniDialog = true }, modifier = Modifier.weight(1.25f)) { Text("＋ Yeni kalem") }
                     OutlinedButton(
                         onClick = {
                             if (kalemler.isEmpty()) {
@@ -1700,7 +1697,7 @@ fun ListeEkrani(depo: Depo, musteri: Musteri, onGeri: () -> Unit, onAc: (Long) -
                                 }
                             }
                         },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(0.85f)
                     ) { Text("PDF") }
                     OutlinedButton(
                         onClick = {
@@ -1710,13 +1707,28 @@ fun ListeEkrani(depo: Depo, musteri: Musteri, onGeri: () -> Unit, onAc: (Long) -
                                 val n = jpgOlustur(ctx, musteri.ad, kalemler, ayar)
                                 Toast.makeText(
                                     ctx,
-                                    if (n > 0) "Galeriye kaydedildi (" + n + " sayfa)." else "JPG kaydedilemedi.",
+                                    if (n > 0) "Galeriye JPG kaydedildi ($n sayfa)." else "JPG kaydedilemedi.",
                                     Toast.LENGTH_LONG
                                 ).show()
                             }
                         },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(0.85f)
                     ) { Text("JPG") }
+                    OutlinedButton(
+                        onClick = {
+                            if (kalemler.isEmpty()) {
+                                Toast.makeText(ctx, "Önce bir kalem ekleyin.", Toast.LENGTH_SHORT).show()
+                            } else {
+                                val n = pngOlustur(ctx, musteri.ad, kalemler, ayar)
+                                Toast.makeText(
+                                    ctx,
+                                    if (n > 0) "Galeriye PNG kaydedildi ($n sayfa)." else "PNG kaydedilemedi.",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        },
+                        modifier = Modifier.weight(0.85f)
+                    ) { Text("PNG") }
                 }
             }
         }
@@ -2228,12 +2240,14 @@ fun EditorEkrani(
 }
 
 // ===================================================================================
-// RAPOR (PDF ve JPG)
+// RAPOR (PDF, JPG ve PNG)
 // ===================================================================================
 
 private const val SAYFA_W = 595
 private const val SAYFA_H = 842
-private const val SAYFA_KALEM = 3
+private const val SAYFA_SUTUN = 2
+private const val SAYFA_SATIR = 4
+private const val SAYFA_KALEM = SAYFA_SUTUN * SAYFA_SATIR
 
 private fun pencereBitmap(k: Kalem, ayar: Ayar, w: Int, h: Int): Bitmap {
     val ib = ImageBitmap(w, h)
@@ -2250,61 +2264,84 @@ private fun raporSayfalari(musteri: String, kalemler: List<Kalem>, ayar: Ayar): 
     val sayfaSayisi = maxOf(1, (kalemler.size + SAYFA_KALEM - 1) / SAYFA_KALEM)
     val genelToplam = kalemler.sumOf { birimFiyat(hesapla(it), it.renk, ayar) * it.adet }
     val tarih = java.text.SimpleDateFormat("dd.MM.yyyy", java.util.Locale("tr", "TR")).format(java.util.Date())
+    val marjX = 20f
+    val ustBaslikY = 30f
+    val gridTop = 44f
+    val altAlan = 36f
+    val boslukX = 8f
+    val boslukY = 8f
+    val kartW = (SAYFA_W - 2f * marjX - (SAYFA_SUTUN - 1) * boslukX) / SAYFA_SUTUN
+    val kartH = (SAYFA_H - gridTop - altAlan - (SAYFA_SATIR - 1) * boslukY) / SAYFA_SATIR
+
     return (0 until sayfaSayisi).map { sayfa ->
         val ciz: (AndroidCanvas) -> Unit = { c ->
             c.drawColor(AndroidColor.WHITE)
             val baslik = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG)
             baslik.color = AndroidColor.rgb(26, 54, 93)
-            baslik.textSize = 18f
+            baslik.textSize = 13f
             baslik.typeface = android.graphics.Typeface.DEFAULT_BOLD
+
             val metin = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG)
             metin.color = AndroidColor.rgb(30, 41, 59)
-            metin.textSize = 10.5f
+            metin.textSize = 8.2f
+
             val kalin = AndroidPaint(metin)
             kalin.typeface = android.graphics.Typeface.DEFAULT_BOLD
+
             val sag = AndroidPaint(metin)
             sag.textAlign = AndroidPaint.Align.RIGHT
+
             val cerceve = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG)
             cerceve.color = AndroidColor.rgb(203, 213, 225)
             cerceve.style = AndroidPaint.Style.STROKE
-            cerceve.strokeWidth = 1f
+            cerceve.strokeWidth = 0.9f
+
             val resim = AndroidPaint(AndroidPaint.FILTER_BITMAP_FLAG)
 
-            c.drawText("ProWindoor - Kalem Listesi", 32f, 38f, baslik)
-            c.drawText("Müşteri: " + musteri.ifBlank { "-" }, 32f, 58f, kalin)
-            c.drawText("Tarih: " + tarih, (SAYFA_W - 32).toFloat(), 58f, sag)
+            c.drawText("ProWindoor • ${musteri.ifBlank { "-" }}", marjX, ustBaslikY, baslik)
+            c.drawText(tarih, SAYFA_W - marjX, ustBaslikY, sag)
 
             for (j in 0 until SAYFA_KALEM) {
                 val idx = sayfa * SAYFA_KALEM + j
                 if (idx >= kalemler.size) break
                 val k = kalemler[idx]
                 val h = hesapla(k)
-                val bf = birimFiyat(h, k.renk, ayar)
-                val y0 = 76f + j * 236f
-                c.drawRect(32f, y0, (SAYFA_W - 32).toFloat(), y0 + 226f, cerceve)
-                val bmp = pencereBitmap(k, ayar, 420, 420)
-                c.drawBitmap(bmp, null, RectF(40f, y0 + 8f, 250f, y0 + 218f), resim)
-                var y = y0 + 26f
-                c.drawText(k.ad + "  •  " + k.sistem.ad, 262f, y, kalin); y += 18f
-                c.drawText("Renk: " + k.renk.ad, 262f, y, metin); y += 16f
-                c.drawText("Ölçü: " + k.gen + " x " + k.yuk + " mm     Adet: " + k.adet, 262f, y, metin); y += 16f
-                c.drawText("Kasa profili: " + fmt(h.kasa) + " m", 262f, y, metin); y += 16f
-                c.drawText("Kayıt profili: " + fmt(h.kayit) + " m", 262f, y, metin); y += 16f
-                c.drawText("Kanat profili: " + fmt(h.kanat) + " m", 262f, y, metin); y += 16f
-                c.drawText("Cam alanı: " + fmt(h.cam) + " m²", 262f, y, metin); y += 16f
-                c.drawText("Panel alanı: " + fmt(h.panel) + " m²", 262f, y, metin); y += 16f
-                c.drawText("Hareketli kanat: " + h.kanatAdedi + " adet", 262f, y, metin); y += 20f
-                c.drawText("Birim fiyat: " + para(bf) + " TL", 262f, y, metin); y += 16f
-                c.drawText("Toplam: " + para(bf * k.adet) + " TL", 262f, y, kalin)
+
+                val col = j % SAYFA_SUTUN
+                val row = j / SAYFA_SUTUN
+                val x0 = marjX + col * (kartW + boslukX)
+                val y0 = gridTop + row * (kartH + boslukY)
+
+                c.drawRoundRect(RectF(x0, y0, x0 + kartW, y0 + kartH), 4f, 4f, cerceve)
+
+                val cizimW = kartW * 0.54f
+                val bmp = pencereBitmap(k, ayar, 320, 320)
+                c.drawBitmap(
+                    bmp,
+                    null,
+                    RectF(x0 + 5f, y0 + 6f, x0 + 5f + cizimW, y0 + kartH - 6f),
+                    resim
+                )
+                bmp.recycle()
+
+                val tx = x0 + 10f + cizimW
+                var ty = y0 + 20f
+                val adSatir = "${k.ad} • ${k.sistem.ad}"
+                c.drawText(adSatir.take(28), tx, ty, kalin); ty += 16f
+                c.drawText("Renk: ${k.renk.ad}", tx, ty, metin); ty += 15f
+                c.drawText("Cam alanı: ${fmt(h.cam)} m²", tx, ty, metin); ty += 15f
+                c.drawText("Ölçü: ${k.gen}×${k.yuk} mm", tx, ty, metin); ty += 15f
+                c.drawText("Adet: ${k.adet}", tx, ty, kalin)
             }
+
+            val altY = (SAYFA_H - 14).toFloat()
             if (sayfa == sayfaSayisi - 1) {
-                val ust = AndroidPaint(baslik)
-                ust.textSize = 14f
-                ust.textAlign = AndroidPaint.Align.RIGHT
-                c.drawText("GENEL TOPLAM: " + para(genelToplam) + " TL", (SAYFA_W - 32).toFloat(), (SAYFA_H - 52).toFloat(), ust)
+                val toplamBoya = AndroidPaint(baslik)
+                toplamBoya.textSize = 10.5f
+                toplamBoya.textAlign = AndroidPaint.Align.RIGHT
+                c.drawText("GENEL TOPLAM: ${para(genelToplam)} TL", SAYFA_W - marjX, altY - 14f, toplamBoya)
             }
-            c.drawText("Fiyatlar tahminidir. Profil ve cam ölçüleri yaklaşık hesaplanır.", 32f, (SAYFA_H - 28).toFloat(), metin)
-            c.drawText("Sayfa " + (sayfa + 1) + "/" + sayfaSayisi, (SAYFA_W - 32).toFloat(), (SAYFA_H - 28).toFloat(), sag)
+            c.drawText("Sayfa ${sayfa + 1}/$sayfaSayisi", SAYFA_W - marjX, altY, sag)
         }
         ciz
     }
@@ -2370,18 +2407,21 @@ fun pdfOlustur(ctx: Context, musteri: String, kalemler: List<Kalem>, ayar: Ayar)
     }
 }
 
-fun jpgOlustur(ctx: Context, musteri: String, kalemler: List<Kalem>, ayar: Ayar): Int {
+fun resimOlustur(ctx: Context, musteri: String, kalemler: List<Kalem>, ayar: Ayar, png: Boolean): Int {
     var kaydedilen = 0
     try {
         val sayfalar = raporSayfalari(musteri, kalemler, ayar)
         val taban = "ProWindoor_" + guvenliAd(musteri) + "_" + System.currentTimeMillis()
+        val uzanti = if (png) ".png" else ".jpg"
+        val mime = if (png) "image/png" else "image/jpeg"
+        val format = if (png) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
         sayfalar.forEachIndexed { i, ciz ->
             val bmp = Bitmap.createBitmap(SAYFA_W * 2, SAYFA_H * 2, Bitmap.Config.ARGB_8888)
             val cv = AndroidCanvas(bmp)
             cv.scale(2f, 2f)
             ciz(cv)
-            val uri = disaAktar(ctx, taban + "_" + (i + 1) + ".jpg", "image/jpeg") { out ->
-                bmp.compress(Bitmap.CompressFormat.JPEG, 92, out)
+            val uri = disaAktar(ctx, taban + "_" + (i + 1) + uzanti, mime) { out ->
+                bmp.compress(format, 92, out)
             }
             if (uri != null) kaydedilen++
             bmp.recycle()
@@ -2391,6 +2431,12 @@ fun jpgOlustur(ctx: Context, musteri: String, kalemler: List<Kalem>, ayar: Ayar)
     }
     return kaydedilen
 }
+
+fun jpgOlustur(ctx: Context, musteri: String, kalemler: List<Kalem>, ayar: Ayar): Int =
+    resimOlustur(ctx, musteri, kalemler, ayar, png = false)
+
+fun pngOlustur(ctx: Context, musteri: String, kalemler: List<Kalem>, ayar: Ayar): Int =
+    resimOlustur(ctx, musteri, kalemler, ayar, png = true)
 
 fun paylas(ctx: Context, uri: Uri, mime: String) {
     if (uri.scheme != "content") return
