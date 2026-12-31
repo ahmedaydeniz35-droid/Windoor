@@ -103,6 +103,7 @@ object Olcu {
     const val CAM_BINDIRME = 14    // camın kanat profiline binmesi (mm)
     const val SABIT_CAM_PAY = 22   // sabit camda profil payı (mm)
     const val SURME_BINDIRME = 40  // sürme kanatların birbirine binmesi (mm)
+    const val KAPI_KAYIT_YUK = 900 // kapıda kaydın yerden yüksekliği (mm)
     const val MIN_GOZ = 200        // en küçük göz ölçüsü (mm)
     const val MIN_GEN = 350
     const val MAX_GEN = 6500
@@ -158,6 +159,12 @@ fun Dolgu.vasistasli(): Boolean =
 fun varsayilanDolgu(sistem: Sistem): Dolgu =
     if (sistem == Sistem.SURME) Dolgu.SURME2 else Dolgu.SABIT
 
+fun kapiKayitOraniYerden(yukMm: Int, yerdenMm: Int = Olcu.KAPI_KAYIT_YUK): Float {
+    val h = yukMm.coerceAtLeast(1)
+    val alt = yerdenMm.coerceIn(150, (h * 0.65f).roundToInt().coerceAtLeast(150))
+    return ((h - alt).toFloat() / h.toFloat()).coerceIn(0.35f, 0.88f)
+}
+
 // ------------------------------ Bölme ağacı ------------------------------------
 
 sealed class Node
@@ -165,7 +172,8 @@ data class Leaf(
     val id: Int,
     val dolgu: Dolgu,
     val kapiKayitli: Boolean = false,
-    val kapiKayitOrani: Float = 0.72f,
+    val kapiKayitOrani: Float = 0.55f,
+    val kapiUstDolgu: Dolgu = Dolgu.SABIT,
     val kapiAltDolgu: Dolgu = Dolgu.PANEL
 ) : Node()
 
@@ -247,7 +255,8 @@ fun bol(n: Node, r: MmRect, id: Int, dikey: Boolean, yeniId: Int, bos: Dolgu): N
         } else if (!dikey && n.dolgu.kapiMi()) {
             n.copy(
                 kapiKayitli = true,
-                kapiKayitOrani = if (n.kapiKayitli) n.kapiKayitOrani else 0.72f,
+                kapiKayitOrani = if (n.kapiKayitli) n.kapiKayitOrani else kapiKayitOraniYerden(r.h + 2 * Olcu.KASA),
+                kapiUstDolgu = if (n.kapiKayitli) n.kapiUstDolgu else Dolgu.SABIT,
                 kapiAltDolgu = if (n.kapiKayitli) n.kapiAltDolgu else Dolgu.PANEL
             )
         } else {
@@ -351,14 +360,21 @@ fun kayitSil(n: Node, id: Int): Node? = when (n) {
     }
 }
 
-fun dolguAta(n: Node, id: Int, d: Dolgu): Node = when (n) {
+fun dolguAta(n: Node, id: Int, d: Dolgu, ustteMi: Boolean? = null): Node = when (n) {
     is Leaf -> {
         if (n.id == id) {
-            val kapi = d.kapiMi()
-            n.copy(dolgu = d, kapiKayitli = if (kapi) n.kapiKayitli else false)
+            if (n.dolgu.kapiMi() && n.kapiKayitli && ustteMi != null && (d == Dolgu.SABIT || d == Dolgu.PANEL)) {
+                if (ustteMi) n.copy(kapiUstDolgu = d) else n.copy(kapiAltDolgu = d)
+            } else {
+                val kapi = d.kapiMi()
+                n.copy(dolgu = d, kapiKayitli = if (kapi) n.kapiKayitli else false)
+            }
         } else n
     }
-    is Split -> n.copy(a = dolguAta(n.a, id, d), b = dolguAta(n.b, id, d))
+    is Split -> n.copy(
+        a = dolguAta(n.a, id, d, ustteMi),
+        b = dolguAta(n.b, id, d, ustteMi)
+    )
 }
 
 fun kapiKayitGuncelle(
@@ -366,6 +382,7 @@ fun kapiKayitGuncelle(
     id: Int,
     kapiKayitli: Boolean? = null,
     kapiKayitOrani: Float? = null,
+    kapiUstDolgu: Dolgu? = null,
     kapiAltDolgu: Dolgu? = null
 ): Node = when (n) {
     is Leaf -> {
@@ -373,13 +390,14 @@ fun kapiKayitGuncelle(
             n.copy(
                 kapiKayitli = kapiKayitli ?: n.kapiKayitli,
                 kapiKayitOrani = (kapiKayitOrani ?: n.kapiKayitOrani).coerceIn(0.35f, 0.88f),
+                kapiUstDolgu = kapiUstDolgu ?: n.kapiUstDolgu,
                 kapiAltDolgu = kapiAltDolgu ?: n.kapiAltDolgu
             )
         } else n
     }
     is Split -> n.copy(
-        a = kapiKayitGuncelle(n.a, id, kapiKayitli, kapiKayitOrani, kapiAltDolgu),
-        b = kapiKayitGuncelle(n.b, id, kapiKayitli, kapiKayitOrani, kapiAltDolgu)
+        a = kapiKayitGuncelle(n.a, id, kapiKayitli, kapiKayitOrani, kapiUstDolgu, kapiAltDolgu),
+        b = kapiKayitGuncelle(n.b, id, kapiKayitli, kapiKayitOrani, kapiUstDolgu, kapiAltDolgu)
     )
 }
 
@@ -525,14 +543,18 @@ fun hesapla(k: Kalem): Hesap {
                 adet += 1
                 if (y.dolgu.kapiMi() && y.leaf.kapiKayitli) {
                     kayit += w / 1000.0
-                    val altH = h * (1.0 - y.leaf.kapiKayitOrani)
-                    val ustH = h - altH
+                    val ustH = h * y.leaf.kapiKayitOrani
+                    val altH = (h - ustH).coerceAtLeast(0.0)
+                    if (y.leaf.kapiUstDolgu == Dolgu.PANEL) {
+                        panel += w * ustH / 1e6
+                    } else {
+                        cam += maxOf(0.0, w - camPay) * maxOf(0.0, ustH - camPay) / 1e6
+                    }
                     if (y.leaf.kapiAltDolgu == Dolgu.PANEL) {
                         panel += w * altH / 1e6
                     } else {
                         cam += maxOf(0.0, w - camPay) * maxOf(0.0, altH - camPay) / 1e6
                     }
-                    cam += maxOf(0.0, w - camPay) * maxOf(0.0, ustH - camPay) / 1e6
                 } else {
                     cam += maxOf(0.0, w - camPay) * maxOf(0.0, h - camPay) / 1e6
                 }
@@ -570,7 +592,9 @@ fun cizimDuzeni(cw: Float, ch: Float, gen: Int, yuk: Int, kenar: Float): CizimDu
 fun dugumYaz(n: Node): String = when (n) {
     is Leaf -> {
         val base = "L${n.id}.${n.dolgu.name}"
-        if (n.kapiKayitli) "$base@K${(n.kapiKayitOrani * 100).roundToInt()}.${n.kapiAltDolgu.name}" else base
+        if (n.kapiKayitli) {
+            "$base@K${(n.kapiKayitOrani * 100).roundToInt()}.${n.kapiUstDolgu.name}.${n.kapiAltDolgu.name}"
+        } else base
     }
     is Split -> "${if (n.dikey) 'V' else 'H'}${n.ilk}[${dugumYaz(n.a)},${dugumYaz(n.b)}]"
 }
@@ -596,7 +620,8 @@ private class DugumOkuyucu(val s: String) {
                 while (i < s.length && (s[i].isLetterOrDigit() || s[i] == '_')) i++
                 val dolgu = Dolgu.valueOf(s.substring(b, i))
                 var kayitli = false
-                var oran = 0.72f
+                var oran = 0.55f
+                var ustDolgu = Dolgu.SABIT
                 var altDolgu = Dolgu.PANEL
                 if (i < s.length && s[i] == '@') {
                     i++
@@ -604,12 +629,22 @@ private class DugumOkuyucu(val s: String) {
                     val pct = sayi()
                     oran = (pct / 100f).coerceIn(0.35f, 0.88f)
                     bekle('.')
-                    val ab = i
+                    val p1Start = i
                     while (i < s.length && (s[i].isLetterOrDigit() || s[i] == '_')) i++
-                    altDolgu = Dolgu.valueOf(s.substring(ab, i))
+                    val p1 = Dolgu.valueOf(s.substring(p1Start, i))
+                    if (i < s.length && s[i] == '.') {
+                        i++
+                        val p2Start = i
+                        while (i < s.length && (s[i].isLetterOrDigit() || s[i] == '_')) i++
+                        ustDolgu = p1
+                        altDolgu = Dolgu.valueOf(s.substring(p2Start, i))
+                    } else {
+                        ustDolgu = Dolgu.SABIT
+                        altDolgu = p1
+                    }
                     kayitli = true
                 }
-                Leaf(id, dolgu, kayitli, oran, altDolgu)
+                Leaf(id, dolgu, kayitli, oran, ustDolgu, altDolgu)
             }
             'V', 'H' -> {
                 val ilk = sayi()
@@ -732,7 +767,8 @@ class CizimSecenek(
     val secili: Int?,
     val hedef: Int?,
     val solMentese: Boolean,
-    val duzenIsareti: Boolean = false
+    val duzenIsareti: Boolean = false,
+    val hedefUstteMi: Boolean? = null
 )
 
 private fun DrawScope.profilRam(l: Float, t: Float, r: Float, b: Float, kal: Float, pal: Palet, lw: Float) {
@@ -939,7 +975,13 @@ fun DrawScope.cizPencere(k: Kalem, d: CizimDuzeni, sec: CizimSecenek) {
                 // 1) Tek parça kapı kanadı (dikey profiller bozulmadan bütün)
                 cizKanat(l, t, r, b, pal, lw, s)
 
-                // 2) Alt kısım: sadece dikey profillerin iç aralığında
+                // 2) Üst bölge (kayıt üstü): cam veya panel
+                val ustAlt = (kayitY - kayitKalin / 2f).coerceAtLeast(t + kal)
+                if (icSag - icSol > 2f && ustAlt - (t + kal) > 2f && y.leaf.kapiUstDolgu == Dolgu.PANEL) {
+                    cizPanel(icSol, t + kal, icSag, ustAlt, pal, lw)
+                }
+
+                // 3) Alt bölge (kayıt altı): panel veya cam
                 val altUst = kayitY + kayitKalin / 2f
                 val altAlt = (b - kal).coerceAtLeast(altUst)
                 if (icSag - icSol > 2f && altAlt - altUst > 2f) {
@@ -950,7 +992,7 @@ fun DrawScope.cizPencere(k: Kalem, d: CizimDuzeni, sec: CizimSecenek) {
                     }
                 }
 
-                // 3) Yatay kayıt: iki dikey profilin arasına geçmeli
+                // 4) Yatay kayıt: iki dikey profilin arasına geçmeli
                 if (icSag - icSol > 2f) {
                     val renkler = listOf(pal.acik, pal.ana, pal.koyu)
                     drawRect(
@@ -966,7 +1008,7 @@ fun DrawScope.cizPencere(k: Kalem, d: CizimDuzeni, sec: CizimSecenek) {
                     )
                 }
 
-                // 4) Kapı açılım sembolü (bütün kanat üzerinde)
+                // 5) Kapı açılım sembolü (bütün kanat üzerinde)
                 cizSembol(y.dolgu, l, t, r, b, lw, sec.solMentese, s)
             }
             else -> {
@@ -989,18 +1031,26 @@ fun DrawScope.cizPencere(k: Kalem, d: CizimDuzeni, sec: CizimSecenek) {
 
     profilRam(l0, t0, r0, b0, Olcu.KASA * s, pal, lw)
 
-    fun vurgula(id: Int?, renk: Color, dolu: Float) {
+    fun vurgula(id: Int?, renk: Color, dolu: Float, ustteMi: Boolean? = null) {
         if (id == null) return
         val y = liste.firstOrNull { it.id == id } ?: return
         val l = px(y.r.x)
         val t = py(y.r.y)
         val w = px(y.r.sag) - l
         val h = py(y.r.alt) - t
-        drawRect(renk.copy(alpha = dolu), Offset(l, t), Size(w, h))
-        drawRect(renk, Offset(l, t), Size(w, h), style = Stroke(lw * 1.8f))
+        if (y.dolgu.kapiMi() && y.leaf.kapiKayitli && ustteMi != null) {
+            val kayitY = t + h * y.leaf.kapiKayitOrani
+            val rectTop = if (ustteMi) t else kayitY
+            val rectH = if (ustteMi) (kayitY - t).coerceAtLeast(0f) else (t + h - kayitY).coerceAtLeast(0f)
+            drawRect(renk.copy(alpha = dolu), Offset(l, rectTop), Size(w, rectH))
+            drawRect(renk, Offset(l, rectTop), Size(w, rectH), style = Stroke(lw * 1.8f))
+        } else {
+            drawRect(renk.copy(alpha = dolu), Offset(l, t), Size(w, h))
+            drawRect(renk, Offset(l, t), Size(w, h), style = Stroke(lw * 1.8f))
+        }
     }
     vurgula(sec.secili, Color(0xFF2563EB), 0.18f)
-    vurgula(sec.hedef, Color(0xFFEA580C), 0.30f)
+    vurgula(sec.hedef, Color(0xFFEA580C), 0.30f, sec.hedefUstteMi)
 
     if (sec.etiketler || sec.olculer) {
         val ts = (minOf(size.width, size.height) / 26f).coerceIn(11f, 40f)
@@ -1405,8 +1455,8 @@ fun YeniKalemDialog(
     ilkRenk: Renk = Renk.BEYAZ
 ) {
     var sistem by remember { mutableStateOf(ilkSistem) }
-    var genT by remember { mutableStateOf(ilkSistem.genVarsayilan.toString()) }
-    var yukT by remember { mutableStateOf(ilkSistem.yukVarsayilan.toString()) }
+    var genT by remember { mutableStateOf("") }
+    var yukT by remember { mutableStateOf("") }
     var renk by remember { mutableStateOf(ilkRenk) }
     var adetT by remember { mutableStateOf("1") }
     AlertDialog(
@@ -1418,8 +1468,6 @@ fun YeniKalemDialog(
                     Sistem.entries.forEach { s ->
                         SecimChip(s.ad, s == sistem) {
                             sistem = s
-                            genT = s.genVarsayilan.toString()
-                            yukT = s.yukVarsayilan.toString()
                         }
                     }
                 }
@@ -1427,12 +1475,14 @@ fun YeniKalemDialog(
                 OutlinedTextField(
                     value = genT, onValueChange = { genT = it.filter { c -> c.isDigit() } },
                     label = { Text("Genişlik (mm)") },
+                    placeholder = { Text(sistem.genVarsayilan.toString()) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true, modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = yukT, onValueChange = { yukT = it.filter { c -> c.isDigit() } },
                     label = { Text("Yükseklik (mm)") },
+                    placeholder = { Text(sistem.yukVarsayilan.toString()) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true, modifier = Modifier.fillMaxWidth()
                 )
@@ -1851,6 +1901,7 @@ fun EditorEkrani(
     var ileri by remember(kalem.id) { mutableStateOf<List<Kalem>>(emptyList()) }
     var secili by remember(kalem.id) { mutableStateOf<Int?>(null) }
     var hedef by remember { mutableStateOf<Int?>(null) }
+    var hedefUstteMi by remember { mutableStateOf<Boolean?>(null) }
     var suruklenen by remember { mutableStateOf<Arac?>(null) }
     var surukPos by remember { mutableStateOf(Offset.Zero) }
     var cizimKoord by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -1896,7 +1947,7 @@ fun EditorEkrani(
         onDegis(s)
     }
 
-    fun aracUygula(arac: Arac, id: Int) {
+    fun aracUygula(arac: Arac, id: Int, ustteMi: Boolean? = null) {
         val k = kalemSon.value
         when (arac) {
             Arac.DIKEY -> {
@@ -1912,6 +1963,23 @@ fun EditorEkrani(
                 }
             }
             Arac.YATAY -> {
+                val kutu = yapraklar(k.kok, k.icAlan()).firstOrNull { it.id == id }
+                if (kutu != null && kutu.dolgu.kapiMi() && !kutu.leaf.kapiKayitli) {
+                    val oran = kapiKayitOraniYerden(k.yuk)
+                    uygula(
+                        k.copy(
+                            kok = kapiKayitGuncelle(
+                                k.kok, id,
+                                kapiKayitli = true,
+                                kapiKayitOrani = oran,
+                                kapiUstDolgu = Dolgu.SABIT,
+                                kapiAltDolgu = Dolgu.PANEL
+                            )
+                        )
+                    )
+                    secili = id
+                    return
+                }
                 val yeniKok = bol(
                     k.kok, k.icAlan(), id, false,
                     enBuyukId(k.kok) + 1, Dolgu.SABIT
@@ -1935,7 +2003,7 @@ fun EditorEkrani(
             else -> {
                 val d = arac.dolgu
                 if (d != null) {
-                    uygula(k.copy(kok = dolguAta(k.kok, id, d)))
+                    uygula(k.copy(kok = dolguAta(k.kok, id, d, ustteMi)))
                     secili = id
                 }
             }
@@ -1951,6 +2019,20 @@ fun EditorEkrani(
         val mx = ((p.x - d.ox) / d.olcek).coerceIn(0f, k.gen.toFloat() - 0.1f)
         val my = ((p.y - d.oy) / d.olcek).coerceIn(0f, k.yuk.toFloat() - 0.1f)
         return yaprakBul(k.kok, k.icAlan(), mx, my)
+    }
+
+    fun kapiBolgeBul(p: Offset, id: Int): Boolean? {
+        val k = kalemSon.value
+        val boy = cizimKoord?.size ?: return null
+        val cw = boy.width.toFloat()
+        val ch = boy.height.toFloat()
+        val d = cizimDuzeni(cw, ch, k.gen, k.yuk, cizimKenar(cw, ch))
+        val kutu = yapraklar(k.kok, k.icAlan()).firstOrNull { it.id == id } ?: return null
+        if (!kutu.dolgu.kapiMi() || !kutu.leaf.kapiKayitli) return null
+        val t = d.oy + kutu.r.y * d.olcek
+        val b = d.oy + kutu.r.alt * d.olcek
+        val kayitY = t + (b - t) * kutu.leaf.kapiKayitOrani
+        return p.y <= kayitY
     }
 
     fun olcuBul(p: Offset): String? {
@@ -1974,7 +2056,15 @@ fun EditorEkrani(
         val kok = kokKoord
         surukPos = if (kok != null && kok.isAttached) kok.windowToLocal(win) else win
         val cz = cizimKoord
-        hedef = if (cz != null && cz.isAttached) gozBul(cz.windowToLocal(win)) else null
+        if (cz != null && cz.isAttached) {
+            val local = cz.windowToLocal(win)
+            val id = gozBul(local)
+            hedef = id
+            hedefUstteMi = if (id != null) kapiBolgeBul(local, id) else null
+        } else {
+            hedef = null
+            hedefUstteMi = null
+        }
     }
 
     val araclar = if (kalem.sistem == Sistem.SURME) {
@@ -2050,13 +2140,16 @@ fun EditorEkrani(
                                     onBitir = {
                                         val aa = suruklenen
                                         val hh = hedef
-                                        if (aa != null && hh != null) aracUygula(aa, hh)
+                                        val ust = hedefUstteMi
+                                        if (aa != null && hh != null) aracUygula(aa, hh, ust)
                                         suruklenen = null
                                         hedef = null
+                                        hedefUstteMi = null
                                     },
                                     onIptal = {
                                         suruklenen = null
                                         hedef = null
+                                        hedefUstteMi = null
                                     }
                                 )
                             }
@@ -2102,15 +2195,17 @@ fun EditorEkrani(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     SecimChip(if (leaf.kapiKayitli) "Kayıt Var" else "+ Kayıt At", leaf.kapiKayitli) {
-                        uygula(kalemSon.value.copy(kok = kapiKayitGuncelle(kalemSon.value.kok, seciliKutu.id, kapiKayitli = true)))
+                        val oran = if (leaf.kapiKayitli) leaf.kapiKayitOrani else kapiKayitOraniYerden(kalemSon.value.yuk)
+                        uygula(
+                            kalemSon.value.copy(
+                                kok = kapiKayitGuncelle(
+                                    kalemSon.value.kok, seciliKutu.id,
+                                    kapiKayitli = true, kapiKayitOrani = oran
+                                )
+                            )
+                        )
                     }
                     if (leaf.kapiKayitli) {
-                        SecimChip("Alt: Panel", leaf.kapiAltDolgu == Dolgu.PANEL) {
-                            uygula(kalemSon.value.copy(kok = kapiKayitGuncelle(kalemSon.value.kok, seciliKutu.id, kapiAltDolgu = Dolgu.PANEL)))
-                        }
-                        SecimChip("Alt: Cam", leaf.kapiAltDolgu == Dolgu.SABIT) {
-                            uygula(kalemSon.value.copy(kok = kapiKayitGuncelle(kalemSon.value.kok, seciliKutu.id, kapiAltDolgu = Dolgu.SABIT)))
-                        }
                         SecimChip("Kayıt Yük. ✎", false) { dialog = "kapiKayitOran" }
                         SecimChip("Kaydı Kaldır", false) {
                             uygula(kalemSon.value.copy(kok = kapiKayitGuncelle(kalemSon.value.kok, seciliKutu.id, kapiKayitli = false)))
@@ -2143,7 +2238,11 @@ fun EditorEkrani(
                         }
                 ) {
                     val d = cizimDuzeni(size.width, size.height, kalem.gen, kalem.yuk, cizimKenar(size.width, size.height))
-                    cizPencere(kalem, d, CizimSecenek(true, true, gecerliSecili, hedef, ayar.solMentese, true))
+                    cizPencere(
+                        kalem,
+                        d,
+                        CizimSecenek(true, true, gecerliSecili, hedef, ayar.solMentese, true, hedefUstteMi)
+                    )
                 }
             }
 
@@ -2168,12 +2267,13 @@ fun EditorEkrani(
         }
 
         suruklenen?.let { a ->
+            val bolgeEtiket = if (hedefUstteMi == true) " (Üst)" else if (hedefUstteMi == false) " (Alt)" else ""
             Box(
                 Modifier
                     .offset { IntOffset(surukPos.x.roundToInt() - 70, surukPos.y.roundToInt() - 150) }
                     .background(Color(0xFF1E40AF), RoundedCornerShape(8.dp))
                     .padding(horizontal = 12.dp, vertical = 8.dp)
-            ) { Text(a.ad, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp) }
+            ) { Text(a.ad + bolgeEtiket, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp) }
         }
     }
 
@@ -2225,13 +2325,14 @@ fun EditorEkrani(
             if (id == null || kutu == null) {
                 dialog = null
             } else {
-                val ilkYuk = (kutu.r.h * kutu.leaf.kapiKayitOrani).roundToInt().coerceIn(200, (kutu.r.h * 0.88f).roundToInt().coerceAtLeast(200))
+                val ilkYerden = ((1f - kutu.leaf.kapiKayitOrani) * kutu.r.h).roundToInt()
+                    .coerceIn(150, (kutu.r.h * 0.65f).roundToInt().coerceAtLeast(150))
                 SayiDialog(
-                    "Kapı kayıt yüksekliği (mm)",
-                    ilkYuk,
-                    "Kapı boyu değişmez; kayıt üstten ${kutu.r.h} mm içinde konumlanır.",
+                    "Kapı kayıt yerden yüksekliği (mm)",
+                    ilkYerden,
+                    "Kayıt yerden ${ilkYerden} mm yükseklikte konumlanır (varsayılan ${Olcu.KAPI_KAYIT_YUK} mm).",
                     onTamam = { v ->
-                        val oran = (v.toFloat() / kutu.r.h.coerceAtLeast(1)).coerceIn(0.35f, 0.88f)
+                        val oran = kapiKayitOraniYerden(kutu.r.h, v)
                         uygula(kalemSon.value.copy(kok = kapiKayitGuncelle(kalemSon.value.kok, id, kapiKayitli = true, kapiKayitOrani = oran)))
                         dialog = null
                     },
