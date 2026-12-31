@@ -930,11 +930,13 @@ fun DrawScope.cizPencere(k: Kalem, d: CizimDuzeni, sec: CizimSecenek) {
                 }
             }
             y.dolgu.kapiMi() && y.leaf.kapiKayitli -> {
-                val kayitY = t + (b - t) * y.leaf.kapiKayitOrani
                 val kayitKalin = maxOf(6f, Olcu.KAYIT * s * 0.55f)
-                cizKanat(l, t, r, kayitY - kayitKalin / 2f, pal, lw, s)
-                cizSembol(y.dolgu, l, t, r, kayitY - kayitKalin / 2f, lw, sec.solMentese, s)
+                val kayitY = t + (b - t) * y.leaf.kapiKayitOrani
 
+                // Tek parça kapı kanadı (toplam boy değişmez)
+                cizKanat(l, t, r, b, pal, lw, s)
+
+                // Alt kısım: düz panel veya cam
                 val altUst = kayitY + kayitKalin / 2f
                 if (b > altUst + 2f) {
                     if (y.leaf.kapiAltDolgu == Dolgu.PANEL) {
@@ -943,6 +945,8 @@ fun DrawScope.cizPencere(k: Kalem, d: CizimDuzeni, sec: CizimSecenek) {
                         cizCam(l, altUst, r, b, lw, pal.cizgi)
                     }
                 }
+
+                // Yatay kayıt profili en üstte
                 val renkler = listOf(pal.acik, pal.ana, pal.koyu)
                 drawRect(
                     Brush.verticalGradient(renkler, kayitY - kayitKalin / 2f, kayitY + kayitKalin / 2f),
@@ -950,6 +954,9 @@ fun DrawScope.cizPencere(k: Kalem, d: CizimDuzeni, sec: CizimSecenek) {
                     Size(r - l, kayitKalin)
                 )
                 drawRect(pal.cizgi, Offset(l, kayitY - kayitKalin / 2f), Size(r - l, kayitKalin), style = Stroke(lw))
+
+                // Tek kanat açılım sembolü + yatay kulp
+                cizSembol(y.dolgu, l, t, r, b, lw, sec.solMentese, s)
             }
             else -> {
                 cizKanat(l, t, r, b, pal, lw, s)
@@ -2053,8 +2060,13 @@ fun EditorEkrani(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (seciliKutu != null) {
+                    val kapiDetay = if (seciliKutu.dolgu.kapiMi() && seciliKutu.leaf.kapiKayitli) {
+                        val ustMm = (seciliKutu.r.h * seciliKutu.leaf.kapiKayitOrani).roundToInt()
+                        val altMm = (seciliKutu.r.h - ustMm).coerceAtLeast(0)
+                        " • Kayıtlı ($ustMm/$altMm mm)"
+                    } else ""
                     Text(
-                        "Seçili: " + seciliKutu.r.w + "×" + seciliKutu.r.h + " mm • " + seciliKutu.dolgu.ad,
+                        "Seçili: " + seciliKutu.r.w + "×" + seciliKutu.r.h + " mm • " + seciliKutu.dolgu.ad + kapiDetay,
                         fontSize = 11.sp, color = Color(0xFF1E3A8A), fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.weight(1f), maxLines = 1
                     )
