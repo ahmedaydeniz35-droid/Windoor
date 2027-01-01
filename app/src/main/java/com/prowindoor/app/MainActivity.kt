@@ -161,8 +161,8 @@ fun varsayilanDolgu(sistem: Sistem): Dolgu =
 
 fun kapiKayitOraniYerden(yukMm: Int, yerdenMm: Int = Olcu.KAPI_KAYIT_YUK): Float {
     val h = yukMm.coerceAtLeast(1)
-    val alt = yerdenMm.coerceIn(150, (h * 0.65f).roundToInt().coerceAtLeast(150))
-    return ((h - alt).toFloat() / h.toFloat()).coerceIn(0.35f, 0.88f)
+    val alt = yerdenMm.coerceIn(150, (h - 150).coerceAtLeast(150))
+    return ((h - alt).toFloat() / h.toFloat()).coerceIn(0.08f, 0.92f)
 }
 
 // ------------------------------ Bölme ağacı ------------------------------------
@@ -389,7 +389,7 @@ fun kapiKayitGuncelle(
         if (n.id == id) {
             n.copy(
                 kapiKayitli = kapiKayitli ?: n.kapiKayitli,
-                kapiKayitOrani = (kapiKayitOrani ?: n.kapiKayitOrani).coerceIn(0.35f, 0.88f),
+                kapiKayitOrani = (kapiKayitOrani ?: n.kapiKayitOrani).coerceIn(0.08f, 0.92f),
                 kapiUstDolgu = kapiUstDolgu ?: n.kapiUstDolgu,
                 kapiAltDolgu = kapiAltDolgu ?: n.kapiAltDolgu
             )
@@ -627,7 +627,7 @@ private class DugumOkuyucu(val s: String) {
                     i++
                     bekle('K')
                     val pct = sayi()
-                    oran = (pct / 100f).coerceIn(0.35f, 0.88f)
+                    oran = (pct / 100f).coerceIn(0.08f, 0.92f)
                     bekle('.')
                     val p1Start = i
                     while (i < s.length && (s[i].isLetterOrDigit() || s[i] == '_')) i++
@@ -2326,7 +2326,7 @@ fun EditorEkrani(
                 dialog = null
             } else {
                 val ilkYerden = ((1f - kutu.leaf.kapiKayitOrani) * kutu.r.h).roundToInt()
-                    .coerceIn(150, (kutu.r.h * 0.65f).roundToInt().coerceAtLeast(150))
+                    .coerceIn(150, (kutu.r.h - 150).coerceAtLeast(150))
                 SayiDialog(
                     "Kapı kayıt yerden yüksekliği (mm)",
                     ilkYerden,
