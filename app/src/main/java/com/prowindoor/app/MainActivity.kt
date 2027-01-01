@@ -9,7 +9,6 @@ import android.graphics.Canvas as AndroidCanvas
 import android.graphics.Color as AndroidColor
 import android.graphics.Paint as AndroidPaint
 import android.graphics.RectF
-import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import android.os.Build
@@ -61,6 +60,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -100,9 +100,6 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.URLDecoder
 import java.net.URLEncoder
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import kotlin.math.roundToInt
 
 // ===================================================================================
@@ -177,6 +174,8 @@ fun kapiKayitOraniYerden(yukMm: Int, yerdenMm: Int = Olcu.KAPI_KAYIT_YUK): Float
     val alt = yerdenMm.coerceIn(150, (h - 150).coerceAtLeast(150))
     return ((h - alt).toFloat() / h.toFloat()).coerceIn(0.08f, 0.92f)
 }
+
+// ------------------------------ Bölme ağacı ------------------------------------
 
 sealed class Node
 data class Leaf(
@@ -416,6 +415,8 @@ fun gozOlcuAyarla(n: Node, r: MmRect, id: Int, dikey: Boolean, hedef: Int): Node
     return yeni.copy(a = olcekle(n.a, ra.w, ra.h, nra.w, nra.h), b = olcekle(n.b, rb.w, rb.h, nrb.w, nrb.h))
 }
 
+// ------------------------------ Kalem & Ayar -----------------------------------
+
 data class Kalem(
     val id: Long,
     val ad: String,
@@ -450,6 +451,17 @@ fun Kalem.olcuDegistir(yeniGen: Int, yeniYuk: Int): Kalem {
     val eski = icAlan()
     val yeni = MmRect(Olcu.KASA, Olcu.KASA, g - 2 * Olcu.KASA, y - 2 * Olcu.KASA)
     return copy(gen = g, yuk = y, kok = olcekle(kok, eski.w, eski.h, yeni.w, yeni.h))
+}
+
+fun Kalem.gozOlcuUygula(id: Int, dikey: Boolean, hedef: Int): Kalem? {
+    if (hedef < Olcu.MIN_GOZ) return null
+    val ic = icAlan()
+    val yeni = gozOlcuAyarla(kok, ic, id, dikey, hedef)
+    if (yeni != null) return copy(kok = yeni)
+    val kutu = yapraklar(kok, ic).firstOrNull { it.id == id } ?: return null
+    val kapliyor = if (dikey) kutu.r.w == ic.w else kutu.r.h == ic.h
+    if (!kapliyor) return null
+    return if (dikey) olcuDegistir(hedef + 2 * Olcu.KASA, yuk) else olcuDegistir(gen, hedef + 2 * Olcu.KASA)
 }
 
 data class Ayar(
@@ -525,6 +537,8 @@ fun birimFiyat(h: Hesap, renk: Renk, a: Ayar): Double {
     val carpan = if (renk == Renk.BEYAZ) 1.0 else 1.0 + a.renkFarki / 100.0
     return profilM * a.profil * carpan + h.cam * a.cam + h.panel * a.panel + h.kanatAdedi * a.aksesuar
 }
+
+// ------------------------------ Çizim & Kayıt ----------------------------------
 
 class CizimDuzeni(val ox: Float, val oy: Float, val olcek: Float)
 
@@ -633,6 +647,8 @@ fun ayarOku(s: String?): Ayar {
         )
     } catch (_: Exception) { Ayar() }
 }
+
+// ------------------------------ Müşteriler -------------------------------------
 
 data class Musteri(val id: Long, val ad: String)
 
@@ -906,13 +922,15 @@ fun KalemOnizleme(k: Kalem, ayar: Ayar, modifier: Modifier) {
     }
 }
 
-fun fmt(v: Double, d: Int = 2): String = String.format(Locale("tr", "TR"), "%.${d}f", v)
-fun para(v: Double): String = String.format(Locale("tr", "TR"), "%,.0f", v)
+fun fmt(v: Double, d: Int = 2): String = String.format(java.util.Locale("tr", "TR"), "%.${d}f", v)
+fun para(v: Double): String = String.format(java.util.Locale("tr", "TR"), "%,.0f", v)
 fun ondalik(v: Double): String = if (v == v.toLong().toDouble()) v.toLong().toString() else v.toString()
 fun String.sayi(varsayilan: Double): Double = this.replace(',', '.').toDoubleOrNull() ?: varsayilan
 
 private fun decodeLogoBitmap(path: String, maxPx: Int = 512): Bitmap? {
-    if (path.isBlank() || !File(path).exists()) return null
+    if (path.isBlank()) return null
+    val f = File(path)
+    if (!f.exists()) return null
     val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(path, opts)
     var sample = 1
@@ -1016,7 +1034,7 @@ fun ProWindoorApp() {
 }
 
 // ===================================================================================
-// ORTAK BİLEŞENLER VE AYARLAR
+// ORTAK BİLEŞENLER VE AYARLAR (LOGO EKLE + FİRMA)
 // ===================================================================================
 
 @Composable
@@ -1125,6 +1143,7 @@ fun AyarDialog(depo: Depo, onKaydet: (Ayar) -> Unit, onIptal: () -> Unit) {
     var telefon by remember { mutableStateOf(ayar.telefon) }
     var adres by remember { mutableStateOf(ayar.adres) }
     var logoYolu by remember { mutableStateOf(ayar.logoYolu) }
+    var logoSurum by remember { mutableIntStateOf(0) }
     var sol by remember { mutableStateOf(ayar.solMentese) }
 
     val logoSecici = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -1132,7 +1151,8 @@ fun AyarDialog(depo: Depo, onKaydet: (Ayar) -> Unit, onIptal: () -> Unit) {
             val kaydedilen = depo.logoIceriAl(uri)
             if (kaydedilen != null) {
                 logoYolu = kaydedilen
-                Toast.makeText(ctx, "Logo eklendi.", Toast.LENGTH_SHORT).show()
+                logoSurum++
+                Toast.makeText(ctx, "Logo eklendi. Çıktıların sol üstünde görünecek.", Toast.LENGTH_SHORT).show()
             } else {
                 Toast.makeText(ctx, "Logo yüklenemedi.", Toast.LENGTH_SHORT).show()
             }
@@ -1148,7 +1168,7 @@ fun AyarDialog(depo: Depo, onKaydet: (Ayar) -> Unit, onIptal: () -> Unit) {
                     Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Logo ekle (PDF / JPG / PNG sol üst)", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1A365D))
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            val bmp = remember(logoYolu) { decodeLogoBitmap(logoYolu, 240) }
+                            val bmp = remember(logoYolu, logoSurum) { decodeLogoBitmap(logoYolu, 240) }
                             Box(
                                 Modifier.size(56.dp).background(Color.White, RoundedCornerShape(8.dp))
                                     .border(1.dp, Color(0xFFCBD5E1), RoundedCornerShape(8.dp)),
@@ -1165,7 +1185,7 @@ fun AyarDialog(depo: Depo, onKaydet: (Ayar) -> Unit, onIptal: () -> Unit) {
                                     Text(if (logoYolu.isBlank()) "Logo ekle" else "Logoyu değiştir", fontSize = 12.sp)
                                 }
                                 if (logoYolu.isNotBlank()) {
-                                    TextButton(onClick = { depo.logoSil(); logoYolu = "" }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
+                                    TextButton(onClick = { depo.logoSil(); logoYolu = ""; logoSurum++ }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
                                         Text("Logoyu kaldır", fontSize = 11.sp, color = Color(0xFFDC2626))
                                     }
                                 }
@@ -1173,10 +1193,12 @@ fun AyarDialog(depo: Depo, onKaydet: (Ayar) -> Unit, onIptal: () -> Unit) {
                         }
                     }
                 }
+
                 Text("Firma Bilgileri", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1A365D))
                 OutlinedTextField(value = firmaAdi, onValueChange = { firmaAdi = it }, label = { Text("Firma adı") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = telefon, onValueChange = { telefon = it }, label = { Text("Telefon") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = adres, onValueChange = { adres = it }, label = { Text("Adres / şehir") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+
                 Text("Birim Fiyatlar", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFF1A365D))
                 SayiAlani("Profil (₺ / metre)", profil) { profil = it }
                 SayiAlani("Cam (₺ / m²)", cam) { cam = it }
@@ -1205,6 +1227,10 @@ fun AyarDialog(depo: Depo, onKaydet: (Ayar) -> Unit, onIptal: () -> Unit) {
         dismissButton = { TextButton(onClick = onIptal) { Text("İptal") } }
     )
 }
+
+// ===================================================================================
+// MÜŞTERİ, LİSTE VE EDİTÖR EKRANLARI
+// ===================================================================================
 
 @Composable
 fun MusteriAdDialog(baslik: String, ilk: String, onTamam: (String) -> Unit, onIptal: () -> Unit) {
@@ -1256,6 +1282,7 @@ fun MusteriEkrani(depo: Depo, onAc: (Long) -> Unit) {
             Column(Modifier.fillMaxWidth().padding(10.dp)) { Button(onClick = { yeniDialog = true }, modifier = Modifier.fillMaxWidth()) { Text("＋ Yeni müşteri") } }
         }
     }
+
     if (yeniDialog) MusteriAdDialog("Yeni müşteri", "", { ad -> val id = depo.musteriEkle(ad); yeniDialog = false; onAc(id) }, { yeniDialog = false })
     adDegisecek?.let { m -> MusteriAdDialog("Müşteri adı", m.ad, { ad -> depo.musteriAdDegistir(m.id, ad); adDegisecek = null }, { adDegisecek = null }) }
     silinecek?.let { m ->
@@ -1488,7 +1515,7 @@ fun EditorEkrani(kalem: Kalem, ayar: Ayar, onDegis: (Kalem) -> Unit, onGeri: () 
 }
 
 // ===================================================================================
-// RAPOR (PDF, JPG, PNG)
+// RAPOR (PDF, JPG, PNG) — SOL ÜST KÖŞEDE LOGO + FİRMA BİLGİLERİ
 // ===================================================================================
 
 private const val SAYFA_W = 595
@@ -1509,7 +1536,7 @@ private fun pencereBitmap(k: Kalem, ayar: Ayar, w: Int, h: Int): Bitmap {
 private fun raporSayfalari(musteri: String, kalemler: List<Kalem>, ayar: Ayar): List<(AndroidCanvas) -> Unit> {
     val sayfaSayisi = maxOf(1, (kalemler.size + SAYFA_KALEM - 1) / SAYFA_KALEM)
     val genelToplam = kalemler.sumOf { birimFiyat(hesapla(it), it.renk, ayar) * it.adet }
-    val tarih = SimpleDateFormat("dd.MM.yyyy", Locale("tr", "TR")).format(Date())
+    val tarih = java.text.SimpleDateFormat("dd.MM.yyyy", java.util.Locale("tr", "TR")).format(java.util.Date())
     val marjX = 20f; val gridTop = 62f; val altAlan = 36f; val boslukX = 8f; val boslukY = 8f
     val kartW = (SAYFA_W - 2f * marjX - (SAYFA_SUTUN - 1) * boslukX) / SAYFA_SUTUN
     val kartH = (SAYFA_H - gridTop - altAlan - (SAYFA_SATIR - 1) * boslukY) / SAYFA_SATIR
@@ -1519,13 +1546,14 @@ private fun raporSayfalari(musteri: String, kalemler: List<Kalem>, ayar: Ayar): 
     return (0 until sayfaSayisi).map { sayfa ->
         { c: AndroidCanvas ->
             c.drawColor(AndroidColor.WHITE)
-            val baslik = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply { color = AndroidColor.rgb(26, 54, 93); textSize = 13f; typeface = Typeface.DEFAULT_BOLD }
+            val baslik = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply { color = AndroidColor.rgb(26, 54, 93); textSize = 13f; typeface = android.graphics.Typeface.DEFAULT_BOLD }
             val metin = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply { color = AndroidColor.rgb(30, 41, 59); textSize = 8.2f }
-            val kalin = AndroidPaint(metin).apply { typeface = Typeface.DEFAULT_BOLD }
+            val kalin = AndroidPaint(metin).apply { typeface = android.graphics.Typeface.DEFAULT_BOLD }
             val sag = AndroidPaint(metin).apply { textAlign = AndroidPaint.Align.RIGHT }
             val cerceve = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply { color = AndroidColor.rgb(203, 213, 225); style = AndroidPaint.Style.STROKE; strokeWidth = 0.9f }
             val resim = AndroidPaint(AndroidPaint.FILTER_BITMAP_FLAG)
 
+            // Sol üst köşede logo (en/boy oranı korunarak)
             var textX = marjX
             decodeLogoBitmap(ayar.logoYolu, 320)?.let { logo ->
                 val ratio = logo.width.toFloat() / logo.height.coerceAtLeast(1).toFloat()
