@@ -59,7 +59,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -1294,21 +1293,23 @@ class Depo(private val ctx: Context) {
         pref.edit().putString("ayar", ayarYaz(a)).apply()
     }
 
-    fun logoIceriAl(uri: Uri): String? = try {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-        var sample = 1
-        while (bounds.outWidth / sample > 800 || bounds.outHeight / sample > 800) sample *= 2
-        val bmp = ctx.contentResolver.openInputStream(uri)?.use {
-            BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
-        } ?: return null
-        val hedef = File(ctx.filesDir, "firma_logo.png")
-        FileOutputStream(hedef).use { out -> bmp.compress(Bitmap.CompressFormat.PNG, 95, out) }
-        bmp.recycle()
-        hedef.absolutePath
-    } catch (_: Exception) {
-        null
+    fun logoIceriAl(uri: Uri): String? {
+        return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            var sample = 1
+            while (bounds.outWidth / sample > 800 || bounds.outHeight / sample > 800) sample *= 2
+            val bmp = ctx.contentResolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+            } ?: return null
+            val hedef = File(ctx.filesDir, "firma_logo.png")
+            FileOutputStream(hedef).use { out -> bmp.compress(Bitmap.CompressFormat.PNG, 95, out) }
+            bmp.recycle()
+            hedef.absolutePath
+        } catch (_: Exception) {
+            null
+        }
     }
 
     fun logoDosyasiniSil(path: String) {
@@ -1587,9 +1588,6 @@ fun AyarDialog(depo: Depo, onKaydet: (Ayar) -> Unit, onIptal: () -> Unit) {
     }
 
     val logoBmp = remember(logoYolu, logoSurum) { decodeLogoBitmap(logoYolu, 240) }
-    DisposableEffect(logoBmp) {
-        onDispose { logoBmp?.recycle() }
-    }
 
     fun iptalEt() {
         val temp = geciciLogoYolu
